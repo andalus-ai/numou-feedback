@@ -154,3 +154,4 @@ See [Feedback M7 — Discussion and comment threads](../docs/architecture/FEEDBA
 Migration: `V7__feedback_discussion_comments.sql`. The separate M6 public-invitation branch introduces V6; reconcile and apply migrations in order before enabling both milestones.
 PostgreSQL Testcontainers tests cover invitation quota reservations, concurrent rate-limit admission, tenant isolation and existing outbox/attachment behavior. Docker-enabled CI and the complete multi-reactor build must pass before calling this milestone production-verified.
 # numou
+# numou
