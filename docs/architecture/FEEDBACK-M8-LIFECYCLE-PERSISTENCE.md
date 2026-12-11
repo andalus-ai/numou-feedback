@@ -1,59 +1,44 @@
 # M8 — Feedback lifecycle persistence
 
-## Goal
+## Goal and delivery
 
-Complete the persistence side of the Feedback aggregate lifecycle before exposing staff-facing management endpoints. The current aggregate supports triage, priority changes, resolution, reopening, and closure in memory, but the persistence port currently exposes only submission and tenant-scoped lookup. A lifecycle transition therefore has no supported durable write path.
+M8 adds a durable, authorized lifecycle command path before staff-facing management APIs. The aggregate remains the authority for valid transitions. The application layer owns authorization and command idempotency; PostgreSQL owns atomic persistence and optimistic concurrency.
 
-## Scope
+## Contracts
 
-M8 is intentionally split into a persistence foundation and a later management-API milestone.
+- `FeedbackLifecycleAction` is the explicit command vocabulary (triage, accept, reject, duplicate, start work, begin review, resolve, close, reopen and priority change).
+- `FeedbackLifecycleAccessPolicy` is a host-provided port. It must resolve the actor through the authenticated Identity/Security context and authorize the requested action on the tenant-owned feedback item.
+- `ChangeFeedbackLifecycleHandler` loads only by `(tenantId, feedbackId)`, checks authorization, binds the idempotency key to a SHA-256 request fingerprint and delegates the write.
+- `FeedbackRepository.updateLifecycle` uses the version observed by the handler as its compare-and-set precondition.
+- A retry returns the stored result and does not re-emit domain events. Reusing a key for another request is rejected.
 
-### Required application contract
+## PostgreSQL transaction
 
-- Add an explicit aggregate update operation to the Feedback persistence port.
-- Add a lifecycle command/use case that loads by `(tenantId, feedbackId)`, authorizes the actor through a host-provided policy, applies one valid domain transition, and persists the resulting aggregate.
-- Keep the domain aggregate authoritative for transition rules; do not duplicate the transition matrix in REST resources or SQL.
-- Require an idempotency key for externally retried lifecycle commands. The key must be tenant-scoped and bound to the requested operation/aggregate so a retry cannot silently replay a different command.
+The adapter performs these operations in one transaction:
 
-### PostgreSQL transaction
+1. Check for an existing tenant-scoped lifecycle idempotency record. A matching fingerprint returns the original result; a mismatched fingerprint is rejected.
+2. Update `feedback_items` with a predicate on `tenant_id`, `id` and the expected `version`.
+3. Insert all pending domain events into `feedback_outbox`.
+4. Insert the lifecycle idempotency result.
+5. Commit, then clear the aggregate's in-memory events.
 
-The adapter must atomically:
+A zero-row compare-and-set update is an optimistic-concurrency conflict. Any failure rolls back aggregate, idempotency and outbox writes. The new V8 migration is append-only and follows V1–V7.
 
-1. Update the aggregate using `WHERE tenant_id = ? AND id = ? AND version = expected_version`.
-2. Persist the new priority/status, version, and updated timestamp.
-3. Insert all newly raised domain events into the outbox.
-4. Persist the lifecycle idempotency result.
-5. Commit only when all steps succeed.
+## Security and privacy
 
-A zero-row version-checked update is an optimistic-concurrency conflict, not a successful no-op. A repeated idempotency key must return the original outcome without emitting another event. Roll back aggregate, idempotency, and outbox writes together on every failure.
+- Tenant scope is derived from the authenticated host context, never from an untrusted request body.
+- Actor IDs are opaque references, not authorization evidence.
+- Authorization is performed before returning an idempotent replay result.
+- The event payload contains identifiers and lifecycle state metadata only; never include title, description, comment text or actor PII.
+- Transport adapters must apply the host's non-enumerating not-found/forbidden response policy.
 
-## Security requirements
+## Verification / exit criteria
 
-- Tenant scope is derived from authenticated host context, never accepted from an untrusted request body.
-- A host-provided authorization port must check the actor's permission to triage/change priority/resolve/reopen/close the target feedback item.
-- Do not authorize by actor ID or possession of FeedbackId.
-- Keep authorization outside the domain model and persistence adapter.
-- Return a non-enumerating not-found/forbidden policy at the transport boundary, consistent with the host Security capability.
-
-## Required tests
-
-- Each allowed and forbidden lifecycle transition.
-- Cross-tenant lookup and update attempts.
-- Unauthorized actor cannot mutate state.
-- Two concurrent updates with the same expected version: exactly one succeeds.
-- Retry with the same idempotency key does not duplicate state changes or outbox events.
-- Same key in different tenants is isolated.
-- Transaction rollback leaves no partial aggregate, idempotency, or outbox record.
-- Event payload contains identifiers and state transition metadata only, not feedback description or actor PII.
-
-## Exit criteria
-
-- Application contract and PostgreSQL implementation are present.
-- PostgreSQL integration tests exercise transaction and concurrency behavior.
-- Migration is append-only and compatible with V1–V7.
-- The complete supported framework reactor and host composition tests pass.
-- README accurately states which modules and integrations have actually been verified.
+- Unit tests cover every action mapping, authorization denial, invalid transitions, request-key reuse and replay behavior.
+- PostgreSQL Testcontainers tests cover tenant isolation, optimistic concurrency, idempotent retry, outbox atomicity and rollback.
+- Run the complete supported framework reactor and host composition tests. This detached repository still depends on the Numou framework parent and shared Foundation/Survey artifacts; a repository-only Maven invocation is not a valid verification.
+- Do not call M8 production-ready until those tests and the host authorization composition are verified.
 
 ## Follow-on M9
 
-After M8 is durable, add tenant- and permission-scoped staff management APIs: list/search, detail, triage, priority, status transitions, and audit-friendly pagination. Do not expose internal comments or private evidence through public respondent endpoints.
+Add tenant- and permission-scoped staff APIs for list/search, detail, triage, priority and status changes, with stable pagination and audit-friendly filters. Keep internal comments and private evidence out of public respondent endpoints.
