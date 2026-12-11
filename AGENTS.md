@@ -1,0 +1,44 @@
+# Repository guidance
+
+## Purpose and boundaries
+
+Numou Feedback is a reusable, tenant-owned capability. Keep it usable from a modular monolith or a separately deployed service. Do not turn it into a Support, Survey, Identity, Customer, Document, Notification, or Workflow implementation.
+
+- Feedback owns submissions, triage state, ratings/reviews, feedback discussion, invitation grants, and the corresponding integration contracts.
+- Survey owns survey definitions, respondent sessions, answer validation, scoring, and survey lifecycle.
+- Support owns support cases, conversations, and SLAs.
+- Document owns binary storage, scanning, versions, retention, and download authorization.
+- Resolve actor identity and permissions through host-provided Identity/Security ports. Never treat an actor reference as authorization.
+
+## Module boundaries
+
+- `feedback-domain`: domain model and invariants; no framework, SQL, HTTP, or runtime dependencies.
+- `feedback-application`: commands, queries, use cases, and inbound/outbound ports.
+- `feedback-postgres-adapter`: PostgreSQL implementation and versioned migrations.
+- `feedback-survey-adapter`: anti-corruption layer to Survey contracts.
+- `feedback-rest-adapter`: transport mapping only; do not put business rules here.
+- `feedback-runtime-quarkus`: optional composition and runtime integration.
+
+Do not introduce duplicate shared primitives when a compatible Foundation contract exists. Keep adapters replaceable.
+
+## Mandatory invariants
+
+1. Every read and write is tenant-scoped. Include `tenant_id` in authoritative SQL predicates and tenant-aware foreign keys.
+2. Never trust a client-supplied tenant identifier. Resolve tenant and actor from the authenticated host context; public invitation flows derive scope only from the resolved opaque invitation.
+3. Authorization belongs in application use cases through explicit host-provided policy ports. A resource ID or actor ID is not proof of access.
+4. Use idempotency keys for externally retried commands. Define their tenant scope and persist the idempotency record atomically with the state change.
+5. Persist aggregate state and its outbox events in the same database transaction. Delivery is at-least-once; consumers deduplicate by event ID.
+6. Use optimistic concurrency for aggregate updates. Never silently overwrite a newer version.
+7. Do not put feedback body text, respondent answers, bearer tokens, credentials, or personal data in outbox payloads or logs unless a reviewed contract explicitly requires it.
+8. Keep public and internal comment visibility explicit in both authorization and SQL predicates.
+9. Never expose pending or unscanned Document evidence as available.
+10. Migrations are append-only. Never rewrite an already released migration; preserve ordering and document compatibility.
+
+## Implementation and verification
+
+- Add domain tests for invariants and application tests for authorization, tenant isolation, idempotency, and failure behavior.
+- Add PostgreSQL integration tests for SQL predicates, unique constraints, transaction rollback, concurrency, and outbox atomicity.
+- Add REST tests for status codes, validation, safe serialization, cache headers, and tenant/actor boundary behavior.
+- Run the narrow module tests and the complete supported reactor build where dependencies are available. State clearly when Docker, host composition, or external modules prevent verification.
+- Do not claim a build, test, CI run, or production readiness unless the corresponding evidence exists.
+- Keep one coherent milestone per pull request; do not mix unrelated capability work.
