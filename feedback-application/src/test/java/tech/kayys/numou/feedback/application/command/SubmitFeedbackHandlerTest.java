@@ -26,6 +26,14 @@ class SubmitFeedbackHandlerTest {
             @Override public Optional<Feedback> findById(TenantId tenantId, FeedbackId id) {
                 return Optional.empty();
             }
+            @Override public Optional<FeedbackLifecycleResult> findLifecycleResult(
+                    TenantId tenantId, String idempotencyKey, String requestHash) {
+                return Optional.empty();
+            }
+            @Override public FeedbackLifecycleResult updateLifecycle(
+                    Feedback feedback, int expectedVersion, String idempotencyKey, String requestHash) {
+                throw new UnsupportedOperationException("not used by submission tests");
+            }
         };
         TenantId tenantId = TenantId.generate();
         SubmitFeedbackHandler handler = new SubmitFeedbackHandler(repository);
