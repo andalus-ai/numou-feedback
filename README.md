@@ -1,7 +1,7 @@
 # Numou Feedback Capability
 
-**Milestone:** M6 — public invitation HTTP and Quarkus runtime integration  
-**Status:** Domain, submission/application workflows, PostgreSQL persistence, Survey bridge, public respondent HTTP endpoints and shared rate-limit storage are implemented. Host-specific Survey CDI composition and CI/build verification remain required before production enablement.
+**Milestone:** M7 — discussion and comment threads  
+**Status:** M0–M7 implementation is present on `main`, including the reconciled V6 public-invitation and V7 discussion migrations. Host-specific Survey CDI composition, standalone dependency resolution, and CI/build verification remain required before production enablement.
 
 ## Purpose
 
@@ -125,15 +125,15 @@ CLOSED -> (terminal)
 
 ## Build
 
-Run the Feedback reactor through the framework reactor:
+Run the Feedback reactor from the Numou framework checkout (the command below assumes this repository is mounted at `feedback/` beside `core/`):
 
 ```bash
 mvn -f core/framework/pom.xml -pl ../../feedback -am test
 ```
 
-For the public API runtime, include the Quarkus runtime module in the host application and provide Survey's application-port beans. Run the host's normal Maven/Quarkus build after applying V6.
+This detached repository currently has no self-contained build entry point: its parent POM and shared Foundation/Survey artifacts are supplied by the framework checkout. Do not treat a repository-only Maven invocation as supported until dependency publication or a reproducible composite build is provided.
 
-PostgreSQL Testcontainers tests cover attachment persistence, tenant isolation, outbox lease recovery and dead-letter handling. They still require execution in CI or a Docker-enabled build environment before this milestone can be called verified.
+For the public API runtime, include the Quarkus runtime module in the host application and provide Survey's application-port beans. Apply migrations V1–V7 in order. PostgreSQL Testcontainers tests cover attachment persistence, tenant isolation, outbox lease recovery, invitation quota reservations and discussion comments; they still require execution in Docker-enabled CI before this milestone can be called verified.
 
 ## M7 — Discussion and comment threads
 
@@ -149,9 +149,6 @@ M7 adds append-only comments and replies to a Feedback item.
 - The event payload contains identifiers and visibility only; it deliberately excludes comment body text.
 - M7 comments are append-only. Editing, deletion, moderation, attachments and rich-text rendering are not included.
 
-See [Feedback M7 — Discussion and comment threads](../docs/architecture/FEEDBACK-M7-DISCUSSION-COMMENTS.md) for invariants, persistence details and verification requirements.
+See [Feedback M8 — Lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md) for the next milestone's scope, invariants and exit criteria. Repository engineering rules are in [AGENTS.md](AGENTS.md).
 
-Migration: `V7__feedback_discussion_comments.sql`. The separate M6 public-invitation branch introduces V6; reconcile and apply migrations in order before enabling both milestones.
-PostgreSQL Testcontainers tests cover invitation quota reservations, concurrent rate-limit admission, tenant isolation and existing outbox/attachment behavior. Docker-enabled CI and the complete multi-reactor build must pass before calling this milestone production-verified.
-# numou
-# numou
+Migration order is V1 through V7, with V6 public-invitation rate limits preceding V7 discussion comments. M6 and M7 are both present on this repository's `main`; there is no separate M6 branch to reconcile.
