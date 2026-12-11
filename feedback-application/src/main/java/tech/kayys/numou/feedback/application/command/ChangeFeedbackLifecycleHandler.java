@@ -53,7 +53,8 @@ public final class ChangeFeedbackLifecycleHandler {
 
     private static String fingerprint(ChangeFeedbackLifecycleCommand command, String actorId) {
         String canonical = command.feedbackId() + "|" + command.action().name() + "|"
-                + (command.priority() == null ? "" : command.priority().name()) + "|" + actorId;
+                + (command.priority() == null ? "" : command.priority().name()) + "|"
+                + actorId + "|" + command.occurredAt().toString();
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(canonical.getBytes(StandardCharsets.UTF_8)));
