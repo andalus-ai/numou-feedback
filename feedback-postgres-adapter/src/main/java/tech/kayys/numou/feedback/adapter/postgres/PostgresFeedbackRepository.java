@@ -1,5 +1,6 @@
 package tech.kayys.numou.feedback.adapter.postgres;
 
+import tech.kayys.numou.feedback.application.command.FeedbackLifecycleResult;
 import tech.kayys.numou.feedback.application.port.FeedbackRepository;
 import tech.kayys.numou.feedback.domain.*;
 import tech.kayys.numou.feedback.domain.event.FeedbackStatusChanged;
@@ -13,7 +14,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.sql.Types;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,17 +23,13 @@ public final class PostgresFeedbackRepository implements FeedbackRepository {
     private final DataSource dataSource;
 
     public PostgresFeedbackRepository(DataSource dataSource) {
-        this.dataSource = java.util.Objects.requireNonNull(dataSource, "dataSource cannot be null");
+        this.dataSource = Objects.requireNonNull(dataSource, "dataSource cannot be null");
     }
 
     @Override
     public FeedbackId save(Feedback feedback, String idempotencyKey) {
-        java.util.Objects.requireNonNull(feedback, "feedback cannot be null");
-        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.trim().length() > 200) {
-            throw new IllegalArgumentException("idempotencyKey must contain 1..200 characters");
-        }
-        String key = idempotencyKey.trim();
-
+        Objects.requireNonNull(feedback, "feedback cannot be null");
+        String key = requireKey(idempotencyKey);
         try (Connection connection = dataSource.getConnection()) {
             boolean previousAutoCommit = connection.getAutoCommit();
             connection.setAutoCommit(false);
@@ -42,7 +39,6 @@ public final class PostgresFeedbackRepository implements FeedbackRepository {
                     connection.rollback();
                     return existing.get();
                 }
-
                 insertFeedback(connection, feedback);
                 if (!insertIdempotency(connection, feedback, key)) {
                     connection.rollback();
@@ -67,8 +63,8 @@ public final class PostgresFeedbackRepository implements FeedbackRepository {
 
     @Override
     public Optional<Feedback> findById(TenantId tenantId, FeedbackId feedbackId) {
-        java.util.Objects.requireNonNull(tenantId, "tenantId cannot be null");
-        java.util.Objects.requireNonNull(feedbackId, "feedbackId cannot be null");
+        Objects.requireNonNull(tenantId, "tenantId cannot be null");
+        Objects.requireNonNull(feedbackId, "feedbackId cannot be null");
         String sql = """
                 SELECT id, tenant_id, author_type, author_id, kind_code, priority, title, description,
                        context_application, context_module, context_screen, context_record_type,
@@ -87,6 +83,118 @@ public final class PostgresFeedbackRepository implements FeedbackRepository {
             }
         } catch (SQLException e) {
             throw new FeedbackPersistenceException("Unable to load feedback item", e);
+        }
+    }
+
+    @Override
+    public Optional<FeedbackLifecycleResult> findLifecycleResult(
+            TenantId tenantId, String idempotencyKey, String requestHash) {
+        Objects.requireNonNull(tenantId, "tenantId cannot be null");
+        String key = requireKey(idempotencyKey);
+        validateHash(requestHash);
+        try (Connection connection = dataSource.getConnection()) {
+            return findLifecycleResult(connection, tenantId.value(), key, requestHash);
+        } catch (SQLException e) {
+            throw new FeedbackPersistenceException("Unable to read lifecycle idempotency result", e);
+        }
+    }
+
+    @Override
+    public FeedbackLifecycleResult updateLifecycle(
+            Feedback feedback, int expectedVersion, String idempotencyKey, String requestHash) {
+        Objects.requireNonNull(feedback, "feedback cannot be null");
+        if (expectedVersion < 0) throw new IllegalArgumentException("expectedVersion cannot be negative");
+        String key = requireKey(idempotencyKey);
+        validateHash(requestHash);
+        try (Connection connection = dataSource.getConnection()) {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                Optional<FeedbackLifecycleResult> prior = findLifecycleResult(
+                        connection, feedback.tenantId().value(), key, requestHash);
+                if (prior.isPresent()) {
+                    if (!prior.get().feedbackId().equals(feedback.id())) {
+                        throw new IllegalStateException("Idempotency key is already bound to another feedback item");
+                    }
+                    connection.rollback();
+                    return prior.get().asReplay();
+                }
+
+                String update = """
+                        UPDATE feedback_items
+                           SET priority = ?, status = ?, version = ?, updated_at = ?
+                         WHERE tenant_id = ? AND id = ? AND version = ?
+                        """;
+                try (PreparedStatement statement = connection.prepareStatement(update)) {
+                    statement.setString(1, feedback.priority().name());
+                    statement.setString(2, feedback.status().name());
+                    statement.setInt(3, feedback.version());
+                    statement.setTimestamp(4, Timestamp.from(feedback.updatedAt()));
+                    statement.setObject(5, feedback.tenantId().value());
+                    statement.setObject(6, feedback.id().value());
+                    statement.setInt(7, expectedVersion);
+                    if (statement.executeUpdate() != 1) {
+                        throw new IllegalStateException("Feedback lifecycle optimistic concurrency conflict");
+                    }
+                }
+
+                insertOutbox(connection, feedback);
+                try (PreparedStatement statement = connection.prepareStatement("""
+                        INSERT INTO feedback_lifecycle_idempotency
+                            (tenant_id, idempotency_key, feedback_id, request_hash, result_version)
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+                        """)) {
+                    statement.setObject(1, feedback.tenantId().value());
+                    statement.setString(2, key);
+                    statement.setObject(3, feedback.id().value());
+                    statement.setString(4, requestHash);
+                    statement.setInt(5, feedback.version());
+                    if (statement.executeUpdate() != 1) {
+                        throw new IllegalStateException("Lifecycle idempotency key was concurrently claimed");
+                    }
+                }
+                connection.commit();
+                feedback.clearEvents();
+                return new FeedbackLifecycleResult(feedback.id(), feedback.version(), false);
+            } catch (SQLException | RuntimeException failure) {
+                connection.rollback();
+                if (failure instanceof IllegalStateException
+                        && failure.getMessage() != null
+                        && failure.getMessage().contains("optimistic concurrency")) {
+                    Optional<FeedbackLifecycleResult> raced = findLifecycleResult(
+                            connection, feedback.tenantId().value(), key, requestHash);
+                    if (raced.isPresent() && raced.get().feedbackId().equals(feedback.id())) {
+                        return raced.get().asReplay();
+                    }
+                }
+                throw failure;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
+        } catch (SQLException e) {
+            throw new FeedbackPersistenceException("Unable to persist feedback lifecycle transition", e);
+        }
+    }
+
+    private Optional<FeedbackLifecycleResult> findLifecycleResult(
+            Connection connection, UUID tenantId, String key, String requestHash) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT feedback_id, request_hash, result_version
+                  FROM feedback_lifecycle_idempotency
+                 WHERE tenant_id = ? AND idempotency_key = ?
+                """)) {
+            statement.setObject(1, tenantId);
+            statement.setString(2, key);
+            try (ResultSet row = statement.executeQuery()) {
+                if (!row.next()) return Optional.empty();
+                if (!requestHash.equals(row.getString("request_hash").trim())) {
+                    throw new IllegalStateException("Idempotency key is already bound to a different lifecycle command");
+                }
+                return Optional.of(new FeedbackLifecycleResult(
+                        FeedbackId.of(row.getObject("feedback_id", UUID.class)),
+                        row.getInt("result_version"), false));
+            }
         }
     }
 
@@ -178,5 +286,18 @@ public final class PostgresFeedbackRepository implements FeedbackRepository {
                     + "\",\"newStatus\":\"" + changed.newStatus().name() + "\"}";
         }
         throw new IllegalArgumentException("Unsupported feedback event: " + event.getClass().getName());
+    }
+
+    private static String requireKey(String key) {
+        if (key == null || key.isBlank() || key.trim().length() > 200) {
+            throw new IllegalArgumentException("idempotencyKey must contain 1..200 characters");
+        }
+        return key.trim();
+    }
+
+    private static void validateHash(String hash) {
+        if (hash == null || !hash.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("requestHash must be a lowercase SHA-256 hex digest");
+        }
     }
 }

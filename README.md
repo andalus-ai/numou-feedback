@@ -1,7 +1,7 @@
 # Numou Feedback Capability
 
-**Milestone:** M7 — discussion and comment threads  
-**Status:** M0–M7 implementation is present on `main`, including the reconciled V6 public-invitation and V7 discussion migrations. Host-specific Survey CDI composition, standalone dependency resolution, and CI/build verification remain required before production enablement.
+**Milestone:** M8 — durable lifecycle persistence  
+**Status:** M0–M7 are on `main`; M8 lifecycle persistence is implemented on `feedback/m8-lifecycle-persistence` and awaits review plus build/integration verification. Apply V1–V8 in order. Host-specific authorization composition, standalone dependency resolution, and CI/build verification remain required before production enablement.
 
 ## Purpose
 
@@ -133,7 +133,7 @@ mvn -f core/framework/pom.xml -pl ../../feedback -am test
 
 This detached repository currently has no self-contained build entry point: its parent POM and shared Foundation/Survey artifacts are supplied by the framework checkout. Do not treat a repository-only Maven invocation as supported until dependency publication or a reproducible composite build is provided.
 
-For the public API runtime, include the Quarkus runtime module in the host application and provide Survey's application-port beans. Apply migrations V1–V7 in order. PostgreSQL Testcontainers tests cover attachment persistence, tenant isolation, outbox lease recovery, invitation quota reservations and discussion comments; they still require execution in Docker-enabled CI before this milestone can be called verified.
+For the public API runtime, include the Quarkus runtime module in the host application and provide Survey's application-port beans. Apply migrations V1–V8 in order. PostgreSQL Testcontainers tests cover attachment persistence, tenant isolation, outbox lease recovery, invitation quota reservations and discussion comments; they still require execution in Docker-enabled CI before these milestones can be called verified.
 
 ## M7 — Discussion and comment threads
 
@@ -152,3 +152,17 @@ M7 adds append-only comments and replies to a Feedback item.
 See [Feedback M8 — Lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md) for the next milestone's scope, invariants and exit criteria. Repository engineering rules are in [AGENTS.md](AGENTS.md).
 
 Migration order is V1 through V7, with V6 public-invitation rate limits preceding V7 discussion comments. M6 and M7 are both present on this repository's `main`; there is no separate M6 branch to reconcile.
+
+
+## M8 — Durable lifecycle persistence
+
+M8 adds an application-owned lifecycle command path and PostgreSQL persistence contract:
+
+- Lifecycle actions are explicit application commands; the Feedback aggregate remains authoritative for valid state transitions.
+- A host-provided `FeedbackLifecycleAccessPolicy` authorizes each actor/action/resource tuple. The runtime must bind this port to the authenticated Identity/Security context before enabling staff operations.
+- Lifecycle commands require a tenant-scoped idempotency key. A SHA-256 fingerprint binds the key to the feedback item, action, priority, actor and command timestamp; reusing a key for a different command is rejected.
+- PostgreSQL updates use `tenant_id + feedback_id + expected_version` compare-and-set semantics. State, outbox events and the lifecycle idempotency result are written in one transaction.
+- Events are cleared from the in-memory aggregate only after commit. Event payloads contain identifiers and status transition metadata, never feedback text or actor PII.
+- Migration `V8__feedback_lifecycle_idempotency.sql` adds the dedicated lifecycle idempotency table without changing the existing submission idempotency contract.
+
+The REST/runtime adapter does not yet expose staff lifecycle endpoints; that is M9. M8 still requires PostgreSQL Testcontainers concurrency/rollback tests and host authorization wiring before production enablement. See [M8 lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md).
