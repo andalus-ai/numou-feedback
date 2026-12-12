@@ -119,6 +119,16 @@ class PostgresFeedbackRepositoryTest {
         assertEquals(1, persisted.version());
         assertEquals(2, count(ds, "feedback_outbox", tenant));
         assertTrue(repository.findLifecycleResult(tenant, "triage-001", "a".repeat(64)).isPresent());
+        try (Connection c = ds.getConnection();
+             var statement = c.prepareStatement(
+                     "SELECT payload::text FROM feedback_outbox WHERE tenant_id = ? ORDER BY occurred_at DESC LIMIT 1")) {
+            statement.setObject(1, tenant.value());
+            try (var rows = statement.executeQuery()) {
+                assertTrue(rows.next());
+                assertFalse(rows.getString(1).contains("private body"));
+                assertTrue(rows.getString(1).contains("TRIAGED"));
+            }
+        }
     }
 
     @Test
