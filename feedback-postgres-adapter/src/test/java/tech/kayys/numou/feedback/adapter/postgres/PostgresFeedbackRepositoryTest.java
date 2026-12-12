@@ -16,6 +16,7 @@ import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Comparator;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -199,6 +200,13 @@ class PostgresFeedbackRepositoryTest {
                 return rows.getInt(1);
             }
         }
+    }
+
+    private static Feedback submit(TenantId tenant, String title, String description) {
+        return Feedback.submit(FeedbackId.generate(), tenant,
+                new FeedbackActor("user", UUID.randomUUID().toString()),
+                FeedbackKind.BUG, FeedbackPriority.HIGH, title, description,
+                FeedbackContext.empty(), Instant.parse("2026-12-12T10:00:00Z"));
     }
 
     private static DataSource dataSource() {
