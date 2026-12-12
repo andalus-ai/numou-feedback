@@ -181,7 +181,7 @@ class PostgresFeedbackRepositoryTest {
         aggregate.triage(Instant.parse("2026-12-12T10:00:05Z"));
 
         try (Connection c = ds.getConnection(); Statement s = c.createStatement()) {
-            s.execute("CREATE OR REPLACE FUNCTION reject_feedback_outbox_test() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'forced outbox failure'; END; $");
+            s.execute("CREATE OR REPLACE FUNCTION reject_feedback_outbox_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced outbox failure'; END; $$");
             s.execute("CREATE TRIGGER reject_feedback_outbox_test_trigger BEFORE INSERT ON feedback_outbox FOR EACH ROW EXECUTE FUNCTION reject_feedback_outbox_test()");
         }
         try {
