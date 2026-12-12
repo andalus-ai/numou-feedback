@@ -133,7 +133,7 @@ mvn -f core/framework/pom.xml -pl ../../feedback -am test
 
 This detached repository currently has no self-contained build entry point: its parent POM and shared Foundation/Survey artifacts are supplied by the framework checkout. Do not treat a repository-only Maven invocation as supported until dependency publication or a reproducible composite build is provided.
 
-For the public API runtime, include the Quarkus runtime module in the host application and provide Survey's application-port beans. Apply migrations V1–V8 in order. PostgreSQL Testcontainers tests cover attachment persistence, tenant isolation, outbox lease recovery, invitation quota reservations and discussion comments; they still require execution in Docker-enabled CI before these milestones can be called verified.
+For the public API runtime, include the Quarkus runtime module in the host application and provide Survey's application-port beans. Apply migrations V1–V8 in order. PostgreSQL Testcontainers tests cover attachment persistence, tenant isolation, outbox lease recovery, invitation quota reservations, discussion comments, lifecycle compare-and-set, idempotent retry, outbox privacy and rollback; they still require execution in Docker-enabled CI before these milestones can be called verified.
 
 ## M7 — Discussion and comment threads
 
@@ -149,9 +149,9 @@ M7 adds append-only comments and replies to a Feedback item.
 - The event payload contains identifiers and visibility only; it deliberately excludes comment body text.
 - M7 comments are append-only. Editing, deletion, moderation, attachments and rich-text rendering are not included.
 
-See [Feedback M8 — Lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md) for the next milestone's scope, invariants and exit criteria. Repository engineering rules are in [AGENTS.md](AGENTS.md).
+See [Feedback M8 — Lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md) for persistence contracts, integration-test coverage and remaining exit criteria. Repository engineering rules are in [AGENTS.md](AGENTS.md).
 
-Migration order is V1 through V7, with V6 public-invitation rate limits preceding V7 discussion comments. M6 and M7 are both present on this repository's `main`; there is no separate M6 branch to reconcile.
+Migration order is V1 through V8: V6 public-invitation rate limits, V7 discussion comments and V8 lifecycle idempotency. M6 and M7 are both present on this repository's `main`; there is no separate M6 branch to reconcile.
 
 
 ## M8 — Durable lifecycle persistence
