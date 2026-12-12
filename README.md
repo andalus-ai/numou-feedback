@@ -1,7 +1,7 @@
 # Numou Feedback Capability
 
-**Milestone:** M8 — durable lifecycle persistence  
-**Status:** M0–M7 are on `main`; M8 lifecycle persistence is implemented on `feedback/m8-lifecycle-persistence` and awaits review plus build/integration verification. Apply V1–V8 in order. Host-specific authorization composition, standalone dependency resolution, and CI/build verification remain required before production enablement.
+**Milestone:** M8 — durable lifecycle persistence and PostgreSQL hardening  
+**Status:** M0–M7 and the M8 lifecycle persistence foundation are merged to `main` (PR #2). M8 PostgreSQL integration hardening is in review; Testcontainers execution and host authorization composition remain outstanding. Apply V1–V8 in order.
 
 ## Purpose
 
@@ -133,7 +133,7 @@ mvn -f core/framework/pom.xml -pl ../../feedback -am test
 
 This detached repository currently has no self-contained build entry point: its parent POM and shared Foundation/Survey artifacts are supplied by the framework checkout. Do not treat a repository-only Maven invocation as supported until dependency publication or a reproducible composite build is provided.
 
-For the public API runtime, include the Quarkus runtime module in the host application and provide Survey's application-port beans. Apply migrations V1–V8 in order. PostgreSQL Testcontainers tests cover attachment persistence, tenant isolation, outbox lease recovery, invitation quota reservations and discussion comments; they still require execution in Docker-enabled CI before these milestones can be called verified.
+For the public API runtime, include the Quarkus runtime module in the host application and provide Survey's application-port beans. Apply migrations V1–V8 in order. PostgreSQL Testcontainers tests cover attachment persistence, tenant isolation, outbox lease recovery, invitation quota reservations, discussion comments, lifecycle compare-and-set, idempotent retry, outbox privacy and rollback; they still require execution in Docker-enabled CI before these milestones can be called verified.
 
 ## M7 — Discussion and comment threads
 
@@ -149,9 +149,9 @@ M7 adds append-only comments and replies to a Feedback item.
 - The event payload contains identifiers and visibility only; it deliberately excludes comment body text.
 - M7 comments are append-only. Editing, deletion, moderation, attachments and rich-text rendering are not included.
 
-See [Feedback M8 — Lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md) for the next milestone's scope, invariants and exit criteria. Repository engineering rules are in [AGENTS.md](AGENTS.md).
+See [Feedback M8 — Lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md) for persistence contracts, integration-test coverage and remaining exit criteria. Repository engineering rules are in [AGENTS.md](AGENTS.md).
 
-Migration order is V1 through V7, with V6 public-invitation rate limits preceding V7 discussion comments. M6 and M7 are both present on this repository's `main`; there is no separate M6 branch to reconcile.
+Migration order is V1 through V8: V6 public-invitation rate limits, V7 discussion comments and V8 lifecycle idempotency. M6 and M7 are both present on this repository's `main`; there is no separate M6 branch to reconcile.
 
 
 ## M8 — Durable lifecycle persistence
@@ -165,4 +165,4 @@ M8 adds an application-owned lifecycle command path and PostgreSQL persistence c
 - Events are cleared from the in-memory aggregate only after commit. Event payloads contain identifiers and status transition metadata, never feedback text or actor PII.
 - Migration `V8__feedback_lifecycle_idempotency.sql` adds the dedicated lifecycle idempotency table without changing the existing submission idempotency contract.
 
-The REST/runtime adapter does not yet expose staff lifecycle endpoints; that is M9. M8 still requires PostgreSQL Testcontainers concurrency/rollback tests and host authorization wiring before production enablement. See [M8 lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md).
+The REST/runtime adapter does not yet expose staff lifecycle endpoints; that is M9. M8's PostgreSQL integration tests now cover lifecycle persistence, retries, optimistic concurrency, rollback and event payload privacy, applying migrations V1–V8 in order. These tests have not yet been executed in Docker-enabled CI, and host authorization wiring remains outstanding. See [M8 lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md).

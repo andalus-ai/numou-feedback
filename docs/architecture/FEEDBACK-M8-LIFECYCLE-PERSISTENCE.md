@@ -2,7 +2,7 @@
 
 ## Goal and delivery
 
-M8 adds a durable, authorized lifecycle command path before staff-facing management APIs. The aggregate remains the authority for valid transitions. The application layer owns authorization and command idempotency; PostgreSQL owns atomic persistence and optimistic concurrency.
+M8 provides a durable, authorized lifecycle command path before staff-facing management APIs. The aggregate remains the authority for valid transitions. The application layer owns authorization and command idempotency; PostgreSQL owns atomic persistence and optimistic concurrency.
 
 ## Contracts
 
@@ -10,7 +10,7 @@ M8 adds a durable, authorized lifecycle command path before staff-facing managem
 - `FeedbackLifecycleAccessPolicy` is a host-provided port. It must resolve the actor through the authenticated Identity/Security context and authorize the requested action on the tenant-owned feedback item.
 - `ChangeFeedbackLifecycleHandler` loads only by `(tenantId, feedbackId)`, checks authorization, binds the idempotency key to a SHA-256 request fingerprint and delegates the write.
 - `FeedbackRepository.updateLifecycle` uses the version observed by the handler as its compare-and-set precondition.
-- A retry returns the stored result and does not re-emit domain events. Reusing a key for another request is rejected.
+- A retry returns the stored result and does not re-emit domain events. Reusing a key for a different request fingerprint is rejected.
 
 ## PostgreSQL transaction
 
@@ -22,7 +22,21 @@ The adapter performs these operations in one transaction:
 4. Insert the lifecycle idempotency result.
 5. Commit, then clear the aggregate's in-memory events.
 
-A zero-row compare-and-set update is an optimistic-concurrency conflict. Any failure rolls back aggregate, idempotency and outbox writes. The new V8 migration is append-only and follows V1–V7.
+A zero-row compare-and-set update is an optimistic-concurrency conflict. Any failure rolls back aggregate, idempotency and outbox writes. The append-only V8 migration follows V1–V7.
+
+## Integration-test coverage
+
+The PostgreSQL Testcontainers fixture applies every migration in numeric order (V1–V8). The M8 integration cases now cover:
+
+- lifecycle status and version persistence;
+- outbox insertion and safe event payloads (no feedback body text);
+- same-key retry returning the stored result without a duplicate outbox event;
+- rejection of a mismatched request fingerprint;
+- stale aggregate compare-and-set rejection without overwriting the winning update;
+- rollback of status, outbox and idempotency writes when outbox insertion fails;
+- tenant-scoped submission idempotency and tenant-scoped lifecycle idempotency.
+
+The Testcontainers suite is authored but still needs execution in Docker-enabled CI. A repository-only Maven invocation is not a valid verification because this detached repository still depends on the Numou framework parent and shared Foundation/Survey artifacts.
 
 ## Security and privacy
 
@@ -32,12 +46,13 @@ A zero-row compare-and-set update is an optimistic-concurrency conflict. Any fai
 - The event payload contains identifiers and lifecycle state metadata only; never include title, description, comment text or actor PII.
 - Transport adapters must apply the host's non-enumerating not-found/forbidden response policy.
 
-## Verification / exit criteria
+## Remaining M8 exit criteria
 
-- Unit tests cover every action mapping, authorization denial, invalid transitions, request-key reuse and replay behavior.
-- PostgreSQL Testcontainers tests cover tenant isolation, optimistic concurrency, idempotent retry, outbox atomicity and rollback.
-- Run the complete supported framework reactor and host composition tests. This detached repository still depends on the Numou framework parent and shared Foundation/Survey artifacts; a repository-only Maven invocation is not a valid verification.
-- Do not call M8 production-ready until those tests and the host authorization composition are verified.
+- Execute application tests and PostgreSQL Testcontainers tests in the supported framework reactor.
+- Verify concurrent duplicate idempotency-key claims with two simultaneous transactions.
+- Wire the host authorization policy against authenticated Identity/Security context and add a host-composition test.
+- Confirm migration V8 is applied in the deployment migration chain.
+- Do not call M8 production-ready until these checks pass.
 
 ## Follow-on M9
 
