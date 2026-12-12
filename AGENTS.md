@@ -39,7 +39,8 @@ Do not introduce duplicate shared primitives when a compatible Foundation contra
 
 - Add domain tests for invariants and application tests for authorization, tenant isolation, idempotency and failure behavior.
 - Add PostgreSQL integration tests for SQL predicates, unique constraints, transaction rollback, concurrency and outbox atomicity.
-- Add REST tests for status codes, validation, safe serialization, cache headers and tenant/actor boundary behavior.
+- PostgreSQL Testcontainers tests must apply the complete ordered migration chain, not a hand-selected subset.
+- Test event payloads for privacy: never serialize feedback text, respondent answers, invitation bearer tokens or actor PII.
 - Run the narrow module tests and the complete supported reactor build where dependencies are available. State clearly when Docker, host composition or external modules prevent verification.
 - Do not claim a build, test, CI run or production readiness unless the corresponding evidence exists.
 - Keep one coherent milestone per pull request; do not mix unrelated capability work.
