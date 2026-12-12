@@ -1,7 +1,7 @@
 # Numou Feedback Capability
 
-**Milestone:** M8 — durable lifecycle persistence  
-**Status:** M0–M7 are on `main`; M8 lifecycle persistence is implemented on `feedback/m8-lifecycle-persistence` and awaits review plus build/integration verification. Apply V1–V8 in order. Host-specific authorization composition, standalone dependency resolution, and CI/build verification remain required before production enablement.
+**Milestone:** M8 — durable lifecycle persistence and PostgreSQL hardening  
+**Status:** M0–M7 and the M8 lifecycle persistence foundation are merged to `main` (PR #2). M8 PostgreSQL integration hardening is in review; Testcontainers execution and host authorization composition remain outstanding. Apply V1–V8 in order.
 
 ## Purpose
 
@@ -165,4 +165,4 @@ M8 adds an application-owned lifecycle command path and PostgreSQL persistence c
 - Events are cleared from the in-memory aggregate only after commit. Event payloads contain identifiers and status transition metadata, never feedback text or actor PII.
 - Migration `V8__feedback_lifecycle_idempotency.sql` adds the dedicated lifecycle idempotency table without changing the existing submission idempotency contract.
 
-The REST/runtime adapter does not yet expose staff lifecycle endpoints; that is M9. M8 still requires PostgreSQL Testcontainers concurrency/rollback tests and host authorization wiring before production enablement. See [M8 lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md).
+The REST/runtime adapter does not yet expose staff lifecycle endpoints; that is M9. M8's PostgreSQL integration tests now cover lifecycle persistence, retries, optimistic concurrency, rollback and event payload privacy, applying migrations V1–V8 in order. These tests have not yet been executed in Docker-enabled CI, and host authorization wiring remains outstanding. See [M8 lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md).
