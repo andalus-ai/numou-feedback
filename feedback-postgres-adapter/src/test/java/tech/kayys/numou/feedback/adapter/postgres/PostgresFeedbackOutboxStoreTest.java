@@ -113,14 +113,21 @@ class PostgresFeedbackOutboxStoreTest {
             statement.execute("DROP SCHEMA public CASCADE");
             statement.execute("CREATE SCHEMA public");
         }
-        for (String migration : new String[] {
-                "V1__feedback_foundation.sql",
-                "V2__feedback_attachments.sql",
-                "V4__feedback_outbox_leases_and_dead_letters.sql"
-        }) {
-            String sql = Files.readString(Path.of("src/main/resources/db/migration/" + migration));
-            try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-                for (String part : sql.split(";")) if (!part.isBlank()) statement.execute(part);
+        // Exercise the same append-only schema history used by the complete Feedback capability.
+        // Running only V1, V2 and V4 allowed tests to pass while later schema dependencies broke.
+        Path migrationDirectory = Path.of("src/main/resources/db/migration");
+        try (var files = Files.list(migrationDirectory)) {
+            for (Path migration : files
+                    .filter(path -> path.getFileName().toString().matches("V[0-9]+__.*\\\\.sql"))
+                    .sorted(java.util.Comparator.comparingInt(path -> {
+                        String name = path.getFileName().toString();
+                        return Integer.parseInt(name.substring(1, name.indexOf("__")));
+                    }))
+                    .toList()) {
+                String sql = Files.readString(migration);
+                try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+                    for (String part : sql.split(";")) if (!part.isBlank()) statement.execute(part);
+                }
             }
         }
     }
