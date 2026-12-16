@@ -2,7 +2,7 @@
 
 ## Schema
 
-V9 adds moderation state/version columns to Feedback items, comments and reviews; an append-only decision history; and tenant-scoped idempotency records. The decision table references its parent Feedback through the tenant-aware composite foreign key. A database trigger rejects update/delete of historical decisions.
+V9 adds moderation state/version columns to Feedback items and comments; an append-only decision history; and tenant-scoped idempotency records. The decision table references its parent Feedback through the tenant-aware composite foreign key. A database trigger rejects update/delete of historical decisions.
 
 ## Transaction
 
@@ -29,3 +29,7 @@ Moderation has a dedicated `moderation_version` on each target rather than reusi
 ## Verification
 
 The migration is append-only (V9). This slice has not yet been exercised against PostgreSQL/Testcontainers or the full host reactor. The next verification slice should cover every target kind, tenant/parent isolation, concurrent expected-version conflicts, idempotency key reuse, trigger-enforced immutability and rollback when outbox insertion fails.
+
+## Review boundary
+
+The existing review table is an engagement/review record linked to a rating, not a child of a Feedback aggregate. The current moderation command requires a parent Feedback ID, so the PostgreSQL adapter explicitly rejects REVIEW targets until a reviewed ownership/authorization contract is introduced. It does not infer ownership from tenant equality alone.
