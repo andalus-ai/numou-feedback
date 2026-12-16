@@ -30,14 +30,14 @@ silently skipping PostgreSQL Testcontainers tests when Docker is unavailable.
 From the complete workspace:
 
 ```bash
-NUMOU_WORKSPACE_ROOT="$PWD" ./numou-feedback/scripts/verify-host-reactor.sh
+NUMOU_WORKSPACE_ROOT="$PWD" bash numou-feedback/scripts/verify-host-reactor.sh
 ```
 
 Or from any directory:
 
 ```bash
 NUMOU_WORKSPACE_ROOT=/path/to/numou-workspace \
-  /path/to/numou-feedback/scripts/verify-host-reactor.sh
+  bash /path/to/numou-feedback/scripts/verify-host-reactor.sh
 ```
 
 The command runs:
