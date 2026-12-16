@@ -12,6 +12,25 @@
   <packaging>pom</packaging>
   <name>Numou Feedback</name>
   <description>Reusable, tenant-aware feedback capability.</description>
+
+  <!-- Keep this capability aligned with the Quarkus 4 platform even when the
+       surrounding framework parent is consumed from a separately versioned checkout. -->
+  <properties>
+    <quarkus.platform.version>4.0.2</quarkus.platform.version>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>io.quarkus.platform</groupId>
+        <artifactId>quarkus-bom</artifactId>
+        <version>${quarkus.platform.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <modules>
     <module>feedback-domain</module>
     <module>feedback-application</module>

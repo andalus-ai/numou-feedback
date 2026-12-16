@@ -35,6 +35,15 @@ Do not introduce duplicate shared primitives when a compatible Foundation contra
 10. Never expose pending or unscanned Document evidence as available.
 11. Migrations are append-only. Never rewrite an already released migration; preserve ordering and document compatibility.
 
+## Quarkus 4 platform rules
+
+- The capability BOM alignment target is Quarkus 4.0.2; keep all Quarkus extensions on the imported platform BOM.
+- Quarkus 4 requires Java 21 or newer. Preserve the framework parent's configured compiler release rather than independently downgrading it.
+- Keep Quarkus dependencies out of `feedback-domain` and `feedback-application`.
+- Treat Jackson 3, Hibernate ORM 8 / Jakarta Persistence 4, Vert.x 5, Netty 4.2 and Jakarta REST 4 as migration boundaries. Check source/API usage before changing dependencies or imports.
+- The host application must align its Quarkus Maven plugin with the platform BOM and provide the Survey and authorization CDI composition.
+- Do not claim Quarkus 4 migration complete until the complete host reactor and integration suites pass. See [Quarkus 4 migration](docs/architecture/QUARKUS-4-MIGRATION.md).
+
 ## Implementation and verification
 
 - Add domain tests for invariants and application tests for authorization, tenant isolation, idempotency and failure behavior.

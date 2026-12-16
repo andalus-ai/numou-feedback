@@ -1,7 +1,7 @@
 # Numou Feedback Capability
 
-**Milestone:** M8 — durable lifecycle persistence and PostgreSQL hardening  
-**Status:** M0–M7 and the M8 lifecycle persistence foundation are merged to `main` (PR #2). M8 PostgreSQL integration hardening is in review; Testcontainers execution and host authorization composition remain outstanding. Apply V1–V8 in order.
+**Milestone:** M8.1 — Quarkus 4.0.2 platform alignment and lifecycle verification  
+**Status:** M0–M8 PostgreSQL integration hardening are merged to `main` (PR #3). This branch aligns the capability BOM to Quarkus 4.0.2 and documents host migration requirements. Testcontainers execution, concurrent idempotency verification and host authorization composition remain outstanding. Apply V1–V8 in order.
 
 ## Purpose
 
@@ -166,3 +166,8 @@ M8 adds an application-owned lifecycle command path and PostgreSQL persistence c
 - Migration `V8__feedback_lifecycle_idempotency.sql` adds the dedicated lifecycle idempotency table without changing the existing submission idempotency contract.
 
 The REST/runtime adapter does not yet expose staff lifecycle endpoints; that is M9. M8's PostgreSQL integration tests now cover lifecycle persistence, retries, optimistic concurrency, rollback and event payload privacy, applying migrations V1–V8 in order. These tests have not yet been executed in Docker-enabled CI, and host authorization wiring remains outstanding. See [M8 lifecycle persistence](docs/architecture/FEEDBACK-M8-LIFECYCLE-PERSISTENCE.md).
+
+
+## Quarkus 4 platform
+
+The optional runtime is aligned to the Quarkus 4.0.2 BOM. The host application must use the matching Quarkus Maven plugin and provide authenticated Identity/Security and Survey CDI composition. Java 21 is the minimum supported by Quarkus 4; preserve the framework parent's configured compiler release. See [Quarkus 4 migration requirements](docs/architecture/QUARKUS-4-MIGRATION.md). BOM alignment alone does not establish runtime compatibility; the complete host reactor and Docker-enabled PostgreSQL integration suite must pass before the migration is considered verified.
