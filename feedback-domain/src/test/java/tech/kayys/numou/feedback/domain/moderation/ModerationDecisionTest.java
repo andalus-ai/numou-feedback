@@ -11,7 +11,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ModerationDecisionTest {
-    private final TenantId tenantId = TenantId.of(UUID.randomUUID());
+    private final TenantId tenantId = TenantId.generate();
     private final FeedbackId feedbackId = FeedbackId.generate();
     private final FeedbackActor moderator = new FeedbackActor("staff", "moderator-1");
     private final Instant now = Instant.parse("2026-12-16T06:00:00Z");
