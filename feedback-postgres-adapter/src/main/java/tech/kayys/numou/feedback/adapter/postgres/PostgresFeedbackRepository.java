@@ -86,6 +86,34 @@ public final class PostgresFeedbackRepository implements FeedbackRepository {
         }
     }
 
+
+    @Override
+    public Optional<Feedback> findPublicById(TenantId tenantId, FeedbackId feedbackId) {
+        Objects.requireNonNull(tenantId, "tenantId cannot be null");
+        Objects.requireNonNull(feedbackId, "feedbackId cannot be null");
+        String sql = """
+                SELECT id, tenant_id, author_type, author_id, kind_code, priority, title, description,
+                       context_application, context_module, context_screen, context_record_type,
+                       context_record_reference, context_application_version, status, version,
+                       created_at, updated_at
+                  FROM feedback_items
+                 WHERE tenant_id = ? AND id = ?
+                   AND moderation_hidden = FALSE
+                   AND moderation_spam_flagged = FALSE
+                """;
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, tenantId.value());
+            statement.setObject(2, feedbackId.value());
+            try (ResultSet row = statement.executeQuery()) {
+                if (!row.next()) return Optional.empty();
+                return Optional.of(FeedbackRowMapper.map(row));
+            }
+        } catch (SQLException e) {
+            throw new FeedbackPersistenceException("Unable to load public feedback item", e);
+        }
+    }
+
     @Override
     public Optional<FeedbackLifecycleResult> findLifecycleResult(
             TenantId tenantId, String idempotencyKey, String requestHash) {
