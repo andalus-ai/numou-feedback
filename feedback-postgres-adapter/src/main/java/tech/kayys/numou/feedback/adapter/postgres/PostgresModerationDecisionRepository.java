@@ -1,0 +1,325 @@
+package tech.kayys.numou.feedback.adapter.postgres;
+
+import tech.kayys.numou.feedback.application.command.RecordModerationDecisionResult;
+import tech.kayys.numou.feedback.application.port.ModerationDecisionRepository;
+import tech.kayys.numou.feedback.domain.FeedbackActor;
+import tech.kayys.numou.feedback.domain.FeedbackId;
+import tech.kayys.numou.feedback.domain.moderation.*;
+import tech.kayys.numou.foundation.domain.tenant.TenantId;
+
+import javax.sql.DataSource;
+import java.sql.*;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/** PostgreSQL implementation for append-only moderation decisions and atomic target state changes. */
+public final class PostgresModerationDecisionRepository implements ModerationDecisionRepository {
+    private final DataSource dataSource;
+
+    public PostgresModerationDecisionRepository(DataSource dataSource) {
+        this.dataSource = Objects.requireNonNull(dataSource, "dataSource cannot be null");
+    }
+
+    @Override
+    public Optional<RecordModerationDecisionResult> findResult(
+            TenantId tenantId, String idempotencyKey, String requestFingerprint) {
+        Objects.requireNonNull(tenantId, "tenantId cannot be null");
+        String key = requireKey(idempotencyKey);
+        validateFingerprint(requestFingerprint);
+        String sql = """
+                SELECT d.decision_id, d.tenant_id, d.feedback_id, d.target_type, d.target_id,
+                       d.action, d.reason_code, d.moderator_type, d.moderator_id,
+                       d.decided_at, d.expected_resource_version
+                  FROM feedback_moderation_idempotency i
+                  JOIN feedback_moderation_decisions d
+                    ON d.tenant_id = i.tenant_id AND d.decision_id = i.decision_id
+                 WHERE i.tenant_id = ? AND i.idempotency_key = ?
+                   AND i.request_fingerprint = ?
+                """;
+        try (Connection c = dataSource.getConnection(); PreparedStatement s = c.prepareStatement(sql)) {
+            s.setObject(1, tenantId.value());
+            s.setString(2, key);
+            s.setString(3, requestFingerprint);
+            try (ResultSet r = s.executeQuery()) {
+                if (!r.next()) {
+                    assertFingerprintAvailable(c, tenantId.value(), key, requestFingerprint);
+                    return Optional.empty();
+                }
+                return Optional.of(new RecordModerationDecisionResult(map(r), false));
+            }
+        } catch (SQLException e) {
+            throw new FeedbackPersistenceException("Unable to read moderation idempotency result", e);
+        }
+    }
+
+    @Override
+    public RecordModerationDecisionResult recordAtomically(
+            ModerationDecision decision, String idempotencyKey, String requestFingerprint) {
+        Objects.requireNonNull(decision, "decision cannot be null");
+        String key = requireKey(idempotencyKey);
+        validateFingerprint(requestFingerprint);
+        try (Connection c = dataSource.getConnection()) {
+            boolean previousAutoCommit = c.getAutoCommit();
+            c.setAutoCommit(false);
+            try {
+                Optional<RecordModerationDecisionResult> previous =
+                        findResult(c, decision.tenantId().value(), key, requestFingerprint);
+                if (previous.isPresent()) {
+                    c.rollback();
+                    return previous.get().asReplay();
+                }
+
+                Target target = lockTarget(c, decision);
+                if (target.version != decision.expectedResourceVersion()) {
+                    throw new IllegalStateException("Moderation target optimistic concurrency conflict");
+                }
+                long nextVersion = target.version + 1;
+                applyState(c, decision, nextVersion);
+                insertDecision(c, decision, nextVersion);
+                insertOutbox(c, decision, nextVersion);
+                insertIdempotency(c, decision, key, requestFingerprint);
+                c.commit();
+                return new RecordModerationDecisionResult(decision, false);
+            } catch (SQLException | RuntimeException failure) {
+                c.rollback();
+                if (failure instanceof SQLException sql && isUniqueViolation(sql)) {
+                    Optional<RecordModerationDecisionResult> raced =
+                            findResult(c, decision.tenantId().value(), key, requestFingerprint);
+                    if (raced.isPresent()) return raced.get().asReplay();
+                }
+                throw failure;
+            } finally {
+                c.setAutoCommit(previousAutoCommit);
+            }
+        } catch (SQLException e) {
+            throw new FeedbackPersistenceException("Unable to persist moderation decision", e);
+        }
+    }
+
+    private Optional<RecordModerationDecisionResult> findResult(
+            Connection c, UUID tenantId, String key, String fingerprint) throws SQLException {
+        String sql = """
+                SELECT d.decision_id, d.tenant_id, d.feedback_id, d.target_type, d.target_id,
+                       d.action, d.reason_code, d.moderator_type, d.moderator_id,
+                       d.decided_at, d.expected_resource_version, i.request_fingerprint
+                  FROM feedback_moderation_idempotency i
+                  JOIN feedback_moderation_decisions d
+                    ON d.tenant_id = i.tenant_id AND d.decision_id = i.decision_id
+                 WHERE i.tenant_id = ? AND i.idempotency_key = ?
+                """;
+        try (PreparedStatement s = c.prepareStatement(sql)) {
+            s.setObject(1, tenantId);
+            s.setString(2, key);
+            try (ResultSet r = s.executeQuery()) {
+                if (!r.next()) return Optional.empty();
+                if (!fingerprint.equals(r.getString("request_fingerprint").trim())) {
+                    throw new IllegalStateException("Idempotency key is already bound to a different moderation request");
+                }
+                return Optional.of(new RecordModerationDecisionResult(map(r), false));
+            }
+        }
+    }
+
+    private void assertFingerprintAvailable(Connection c, UUID tenantId, String key, String fingerprint)
+            throws SQLException {
+        try (PreparedStatement s = c.prepareStatement("""
+                SELECT request_fingerprint FROM feedback_moderation_idempotency
+                 WHERE tenant_id = ? AND idempotency_key = ?
+                """)) {
+            s.setObject(1, tenantId);
+            s.setString(2, key);
+            try (ResultSet r = s.executeQuery()) {
+                if (r.next() && !fingerprint.equals(r.getString(1).trim())) {
+                    throw new IllegalStateException("Idempotency key is already bound to a different moderation request");
+                }
+            }
+        }
+    }
+
+    private Target lockTarget(Connection c, ModerationDecision d) throws SQLException {
+        String sql = switch (d.targetType()) {
+            case FEEDBACK -> """
+                    SELECT moderation_version, tenant_id
+                      FROM feedback_items
+                     WHERE tenant_id = ? AND id = ? AND id::text = ?
+                     FOR UPDATE
+                    """;
+            case COMMENT -> """
+                    SELECT moderation_version, tenant_id
+                      FROM feedback_comments
+                     WHERE tenant_id = ? AND feedback_id = ? AND id::text = ?
+                     FOR UPDATE
+                    """;
+            case REVIEW -> throw new UnsupportedOperationException(
+                    "Review moderation requires an explicit Feedback-to-review ownership contract");
+        };
+        try (PreparedStatement s = c.prepareStatement(sql)) {
+            s.setObject(1, d.tenantId().value());
+            if (d.targetType() == ModerationTargetType.FEEDBACK) {
+                s.setObject(2, d.feedbackId().value());
+                s.setString(3, d.targetId());
+            } else if (d.targetType() == ModerationTargetType.COMMENT) {
+                s.setObject(2, d.feedbackId().value());
+                s.setString(3, d.targetId());
+            } else if (d.targetType() == ModerationTargetType.REVIEW) {
+                throw new UnsupportedOperationException(
+                        "Review moderation requires an explicit Feedback-to-review ownership contract");
+            }
+            try (ResultSet r = s.executeQuery()) {
+                if (!r.next()) throw new IllegalArgumentException("Moderation target not found in tenant/Feedback scope");
+                return new Target(r.getLong("moderation_version"));
+            }
+        }
+    }
+
+    private void applyState(Connection c, ModerationDecision d, long nextVersion) throws SQLException {
+        String table = switch (d.targetType()) {
+            case FEEDBACK -> "feedback_items";
+            case COMMENT -> "feedback_comments";
+            case REVIEW -> "feedback_reviews";
+        };
+        String parentPredicate = d.targetType() == ModerationTargetType.COMMENT ? " AND feedback_id = ?" : "";
+        String sql = "UPDATE " + table + """
+                 SET moderation_hidden = ?, moderation_spam_flagged = ?, moderation_version = ?
+                 WHERE tenant_id = ? AND id::text = ?
+                """ + parentPredicate + " AND moderation_version = ?";
+        boolean hidden;
+        boolean spam;
+        try (PreparedStatement s = c.prepareStatement(sql)) {
+            // Read current flags under the target row lock, then apply only the requested dimension.
+            String currentSql = "SELECT moderation_hidden, moderation_spam_flagged FROM " + table
+                    + " WHERE tenant_id = ? AND id::text = ?" + parentPredicate;
+            boolean currentHidden;
+            boolean currentSpam;
+            try (PreparedStatement current = c.prepareStatement(currentSql)) {
+                current.setObject(1, d.tenantId().value());
+                current.setString(2, d.targetId());
+                if (d.targetType() == ModerationTargetType.COMMENT) current.setObject(3, d.feedbackId().value());
+                try (ResultSet row = current.executeQuery()) {
+                    if (!row.next()) throw new IllegalArgumentException("Moderation target disappeared");
+                    currentHidden = row.getBoolean("moderation_hidden");
+                    currentSpam = row.getBoolean("moderation_spam_flagged");
+                }
+            }
+            hidden = switch (d.action()) {
+                case HIDE_CONTENT -> true;
+                case RESTORE_CONTENT -> false;
+                default -> currentHidden;
+            };
+            spam = switch (d.action()) {
+                case MARK_AS_SPAM -> true;
+                case CLEAR_SPAM_FLAG -> false;
+                default -> currentSpam;
+            };
+            s.setBoolean(1, hidden);
+            s.setBoolean(2, spam);
+            s.setLong(3, nextVersion);
+            s.setObject(4, d.tenantId().value());
+            s.setString(5, d.targetId());
+            int index = 6;
+            if (d.targetType() == ModerationTargetType.COMMENT) s.setObject(index++, d.feedbackId().value());
+            s.setLong(index, d.expectedResourceVersion());
+            if (s.executeUpdate() != 1) throw new IllegalStateException("Moderation target optimistic concurrency conflict");
+        }
+    }
+
+    private void insertDecision(Connection c, ModerationDecision d, long nextVersion) throws SQLException {
+        try (PreparedStatement s = c.prepareStatement("""
+                INSERT INTO feedback_moderation_decisions
+                    (decision_id, tenant_id, feedback_id, target_type, target_id, action, reason_code,
+                     moderator_type, moderator_id, decided_at, expected_resource_version, resulting_resource_version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """)) {
+            s.setObject(1, d.decisionId());
+            s.setObject(2, d.tenantId().value());
+            s.setObject(3, d.feedbackId().value());
+            s.setString(4, d.targetType().name());
+            s.setString(5, d.targetId());
+            s.setString(6, d.action().name());
+            s.setString(7, d.reasonCode().name());
+            s.setString(8, d.moderator().actorType());
+            s.setString(9, d.moderator().actorId());
+            s.setTimestamp(10, Timestamp.from(d.decidedAt()));
+            s.setLong(11, d.expectedResourceVersion());
+            s.setLong(12, nextVersion);
+            s.executeUpdate();
+        }
+    }
+
+    private void insertIdempotency(Connection c, ModerationDecision d, String key, String fingerprint)
+            throws SQLException {
+        try (PreparedStatement s = c.prepareStatement("""
+                INSERT INTO feedback_moderation_idempotency
+                    (tenant_id, idempotency_key, request_fingerprint, decision_id)
+                VALUES (?, ?, ?, ?)
+                """)) {
+            s.setObject(1, d.tenantId().value());
+            s.setString(2, key);
+            s.setString(3, fingerprint);
+            s.setObject(4, d.decisionId());
+            s.executeUpdate();
+        }
+    }
+
+    private void insertOutbox(Connection c, ModerationDecision d, long nextVersion) throws SQLException {
+        String payload = "{"
+                + "\"decisionId\":" + quote(d.decisionId().toString()) + ","
+                + "\"feedbackId\":" + quote(d.feedbackId().toString()) + ","
+                + "\"targetType\":" + quote(d.targetType().name()) + ","
+                + "\"targetId\":" + quote(d.targetId()) + ","
+                + "\"action\":" + quote(d.action().name()) + ","
+                + "\"reasonCode\":" + quote(d.reasonCode().name()) + ","
+                + "\"resourceVersion\":" + nextVersion + "}";
+        try (PreparedStatement s = c.prepareStatement("""
+                INSERT INTO feedback_outbox
+                    (event_id, tenant_id, aggregate_id, event_type, event_version, payload, occurred_at)
+                VALUES (?, ?, ?, 'feedback.moderation-decision-recorded.v1', 1, ?::jsonb, ?)
+                """)) {
+            s.setObject(1, d.decisionId());
+            s.setObject(2, d.tenantId().value());
+            s.setObject(3, d.feedbackId().value());
+            s.setString(4, payload);
+            s.setTimestamp(5, Timestamp.from(d.decidedAt()));
+            s.executeUpdate();
+        }
+    }
+
+    private static ModerationDecision map(ResultSet r) throws SQLException {
+        return new ModerationDecision(
+                r.getObject("decision_id", UUID.class),
+                TenantId.of(r.getObject("tenant_id", UUID.class)),
+                FeedbackId.of(r.getObject("feedback_id", UUID.class)),
+                ModerationTargetType.valueOf(r.getString("target_type")),
+                r.getString("target_id"),
+                ModerationAction.valueOf(r.getString("action")),
+                ModerationReasonCode.valueOf(r.getString("reason_code")),
+                new FeedbackActor(r.getString("moderator_type"), r.getString("moderator_id")),
+                r.getTimestamp("decided_at").toInstant(),
+                r.getLong("expected_resource_version"));
+    }
+
+    private static String quote(String value) {
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    private static String requireKey(String key) {
+        if (key == null || key.isBlank() || key.trim().length() > 200) {
+            throw new IllegalArgumentException("idempotencyKey must contain 1..200 characters");
+        }
+        return key.trim();
+    }
+
+    private static void validateFingerprint(String fingerprint) {
+        if (fingerprint == null || !fingerprint.matches("[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("requestFingerprint must be lowercase SHA-256 hex");
+        }
+    }
+
+    private static boolean isUniqueViolation(SQLException failure) {
+        return "23505".equals(failure.getSQLState());
+    }
+
+    private record Target(long version) {}
+}
