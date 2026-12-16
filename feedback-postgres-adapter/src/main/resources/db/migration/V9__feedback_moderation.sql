@@ -59,14 +59,10 @@ CREATE INDEX feedback_moderation_history_idx
 CREATE INDEX feedback_moderation_target_idx
     ON feedback_moderation_decisions (tenant_id, target_type, target_id, decided_at DESC);
 
--- Audit history must never be edited or deleted. Corrections are new decisions.
-CREATE FUNCTION reject_feedback_moderation_history_mutation()
-RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    RAISE EXCEPTION 'feedback moderation decisions are append-only';
-END;
-$$;
+-- Audit history must never be edited or deleted. Rules suppress UPDATE/DELETE statements
+-- at the database boundary; correction is represented by a new decision row.
+CREATE RULE feedback_moderation_decisions_no_update AS
+    ON UPDATE TO feedback_moderation_decisions DO INSTEAD NOTHING;
 
-CREATE TRIGGER feedback_moderation_decisions_append_only
-    BEFORE UPDATE OR DELETE ON feedback_moderation_decisions
-    FOR EACH ROW EXECUTE FUNCTION reject_feedback_moderation_history_mutation();
+CREATE RULE feedback_moderation_decisions_no_delete AS
+    ON DELETE TO feedback_moderation_decisions DO INSTEAD NOTHING;
