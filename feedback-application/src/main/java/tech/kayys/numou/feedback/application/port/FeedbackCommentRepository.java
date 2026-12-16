@@ -14,9 +14,13 @@ public interface FeedbackCommentRepository {
     /** Stores the comment and its outbox event atomically; retries return the original comment ID. */
     FeedbackCommentId save(FeedbackComment comment, String idempotencyKey);
 
+    /** Internal/staff lookup. Callers must authorize access before using this method. */
     Optional<FeedbackComment> findById(TenantId tenantId, FeedbackCommentId commentId);
 
-    /** Visibility is mandatory to prevent accidental disclosure of internal notes. */
+    /**
+     * Lists comments with explicit visibility. PUBLIC reads must also suppress hidden/spam
+     * comments and comments whose parent Feedback is hidden or spam-flagged.
+     */
     List<FeedbackComment> findByFeedback(TenantId tenantId, FeedbackId feedbackId,
                                          FeedbackCommentVisibility visibility, int limit, int offset);
 }
