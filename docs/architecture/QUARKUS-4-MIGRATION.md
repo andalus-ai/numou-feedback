@@ -15,7 +15,7 @@ The Feedback reactor imports the Quarkus 4.0.2 BOM at its root so Quarkus extens
 2. Use Java 21 or newer. Keep the repository's compiler release aligned with the framework parent; do not silently lower a Java 25 build to Java 21.
 3. Run the Quarkus updater from the host reactor where the actual application plugin and complete dependency graph are available:
    `./mvnw io.quarkus.platform:quarkus-maven-plugin:4.0.2:update -N -Dstream=4.0`
-4. Review Jackson 3 changes. Quarkus 4 uses Jackson 3; custom databind APIs move from `com.fasterxml.jackson.databind` to `tools.jackson.databind`. Jackson annotations remain under `com.fasterxml.jackson.annotation`. Check all runtime and host source before changing imports or serializers.
+4. The Feedback REST adapter now uses Jackson 3 databind (`tools.jackson.databind`) and the `tools.jackson.core:jackson-databind` artifact. Its answer codec tests use the Jackson 3 `ObjectMapper`. Jackson annotations, if introduced, remain under `com.fasterxml.jackson.annotation`. Verify serialization behavior in the host before release.
 5. Review Hibernate ORM 8 / Jakarta Persistence 4, Vert.x 5 / Netty 4.2, Jakarta REST 4, and OpenTelemetry configuration changes wherever the host composes those APIs.
 6. Run the complete framework reactor, runtime adapter tests, host-composition tests, and PostgreSQL Testcontainers suite with Docker enabled.
 
@@ -30,4 +30,4 @@ The Feedback reactor imports the Quarkus 4.0.2 BOM at its root so Quarkus extens
 
 ## Verification status
 
-The platform BOM alignment is committed in this milestone branch. This detached capability repository inherits its parent from the framework checkout and cannot by itself prove the effective host plugin version or full reactor compatibility. No Maven build, Testcontainers run, or host-composition test is claimed by this change. Those checks remain required before merging as a verified runtime upgrade.
+The platform BOM alignment is merged. The Feedback REST adapter's databind imports and dependency have been migrated to Jackson 3 in the M8.2 branch. This detached capability repository inherits its parent from the framework checkout and cannot by itself prove the effective host plugin version or full reactor compatibility. No Maven build, Testcontainers run, or host-composition test is claimed by this change. Those checks remain required before treating the runtime upgrade as verified.
