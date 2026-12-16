@@ -1,6 +1,6 @@
 package tech.kayys.numou.feedback.adapter.rest;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import tech.kayys.numou.survey.domain.answer.AnswerValue;
 
