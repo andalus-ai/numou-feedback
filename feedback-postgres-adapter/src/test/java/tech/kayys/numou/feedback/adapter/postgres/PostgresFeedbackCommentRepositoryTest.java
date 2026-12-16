@@ -36,6 +36,7 @@ class PostgresFeedbackCommentRepositoryTest {
         executeMigration(dataSource, "V1__feedback_foundation.sql");
         executeMigration(dataSource, "V3__feedback_ratings_reviews.sql");
         executeMigration(dataSource, "V7__feedback_discussion_comments.sql");
+        executeMigration(dataSource, "V9__feedback_moderation.sql");
     }
 
     @Test
@@ -59,8 +60,47 @@ class PostgresFeedbackCommentRepositoryTest {
                 "comment-001");
 
         assertEquals(saved, retry);
+
         assertEquals(1, comments.findByFeedback(tenant, feedback.id(),
                 FeedbackCommentVisibility.PUBLIC, 20, 0).size());
+
+        // Public listing excludes both directly moderated comments and every comment
+        // beneath a hidden/spam-flagged parent Feedback item.
+        try (Connection db = dataSource.getConnection();
+             var hide = db.prepareStatement("""
+                     UPDATE feedback_comments SET moderation_hidden = TRUE
+                      WHERE tenant_id = ? AND id = ?
+                     """)) {
+            hide.setObject(1, tenant.value());
+            hide.setObject(2, saved.value());
+            assertEquals(1, hide.executeUpdate());
+        }
+        assertTrue(comments.findByFeedback(tenant, feedback.id(),
+                FeedbackCommentVisibility.PUBLIC, 20, 0).isEmpty());
+        try (Connection db = dataSource.getConnection();
+             var restore = db.prepareStatement("""
+                     UPDATE feedback_comments SET moderation_hidden = FALSE,
+                            moderation_spam_flagged = TRUE
+                      WHERE tenant_id = ? AND id = ?
+                     """)) {
+            restore.setObject(1, tenant.value());
+            restore.setObject(2, saved.value());
+            assertEquals(1, restore.executeUpdate());
+        }
+        assertTrue(comments.findByFeedback(tenant, feedback.id(),
+                FeedbackCommentVisibility.PUBLIC, 20, 0).isEmpty());
+        try (Connection db = dataSource.getConnection();
+             var flagParent = db.prepareStatement("""
+                     UPDATE feedback_items SET moderation_spam_flagged = TRUE
+                      WHERE tenant_id = ? AND id = ?
+                     """)) {
+            flagParent.setObject(1, tenant.value());
+            flagParent.setObject(2, feedback.id().value());
+            assertEquals(1, flagParent.executeUpdate());
+        }
+        assertTrue(comments.findByFeedback(tenant, feedback.id(),
+                FeedbackCommentVisibility.PUBLIC, 20, 0).isEmpty());
+
         assertTrue(comments.findByFeedback(tenant, feedback.id(),
                 FeedbackCommentVisibility.INTERNAL, 20, 0).isEmpty());
         assertTrue(comments.findById(TenantId.generate(), saved).isEmpty());

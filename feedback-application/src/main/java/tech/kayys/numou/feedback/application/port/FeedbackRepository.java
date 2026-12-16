@@ -12,7 +12,14 @@ public interface FeedbackRepository {
     /** Atomically stores the aggregate, submission idempotency mapping and initial events. */
     FeedbackId save(Feedback feedback, String idempotencyKey);
 
+    /** Internal/staff lookup. Callers must authorize access before using this method. */
     Optional<Feedback> findById(TenantId tenantId, FeedbackId feedbackId);
+
+    /**
+     * Public-safe lookup. Adapters must suppress feedback marked hidden or spam,
+     * and must enforce tenant scope in the same SQL statement.
+     */
+    Optional<Feedback> findPublicById(TenantId tenantId, FeedbackId feedbackId);
 
     /** Looks up a prior lifecycle outcome; a mismatched fingerprint must be rejected. */
     Optional<FeedbackLifecycleResult> findLifecycleResult(

@@ -72,7 +72,23 @@ class PostgresFeedbackRepositoryTest {
                 assertEquals(1, rows.getInt(3));
             }
         }
+
         assertTrue(repository.findById(TenantId.generate(), first).isEmpty());
+        assertTrue(repository.findPublicById(tenantId, first).isPresent());
+        try (Connection c = dataSource.getConnection();
+             var hide = c.prepareStatement("""
+                     UPDATE feedback_items SET moderation_hidden = TRUE
+                      WHERE tenant_id = ? AND id = ?
+                     """)) {
+            hide.setObject(1, tenantId.value());
+            hide.setObject(2, first.value());
+            assertEquals(1, hide.executeUpdate());
+        }
+        assertTrue(repository.findById(tenantId, first).isPresent(),
+                "staff lookup remains available for authorized internal workflows");
+        assertTrue(repository.findPublicById(tenantId, first).isEmpty(),
+                "public lookup must suppress moderated content");
+
     }
 
     @Test

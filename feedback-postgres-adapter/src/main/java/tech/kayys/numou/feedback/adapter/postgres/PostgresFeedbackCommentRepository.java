@@ -87,7 +87,18 @@ public final class PostgresFeedbackCommentRepository implements FeedbackCommentR
         java.util.Objects.requireNonNull(visibility, "visibility cannot be null");
         if (limit < 1 || limit > 100) throw new IllegalArgumentException("limit must be between 1 and 100");
         if (offset < 0) throw new IllegalArgumentException("offset cannot be negative");
-        String sql = """
+        String sql = visibility == FeedbackCommentVisibility.PUBLIC ? """
+                SELECT c.* FROM feedback_comments c
+                JOIN feedback_items f
+                  ON f.tenant_id = c.tenant_id AND f.id = c.feedback_id
+                 WHERE c.tenant_id = ? AND c.feedback_id = ? AND c.visibility = ?
+                   AND c.moderation_hidden = FALSE
+                   AND c.moderation_spam_flagged = FALSE
+                   AND f.moderation_hidden = FALSE
+                   AND f.moderation_spam_flagged = FALSE
+                 ORDER BY c.created_at ASC, c.id ASC
+                 LIMIT ? OFFSET ?
+                """ : """
                 SELECT * FROM feedback_comments
                  WHERE tenant_id = ? AND feedback_id = ? AND visibility = ?
                  ORDER BY created_at ASC, id ASC
