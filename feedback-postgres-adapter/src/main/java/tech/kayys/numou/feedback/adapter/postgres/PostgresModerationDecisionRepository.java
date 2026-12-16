@@ -152,12 +152,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                      WHERE tenant_id = ? AND feedback_id = ? AND id::text = ?
                      FOR UPDATE
                     """;
-            case REVIEW -> """
-                    SELECT moderation_version, tenant_id
-                      FROM feedback_reviews
-                     WHERE tenant_id = ? AND id::text = ?
-                     FOR UPDATE
-                    """;
+            case REVIEW -> throw new UnsupportedOperationException(
+                    "Review moderation requires an explicit Feedback-to-review ownership contract");
         };
         try (PreparedStatement s = c.prepareStatement(sql)) {
             s.setObject(1, d.tenantId().value());
@@ -167,8 +163,9 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
             } else if (d.targetType() == ModerationTargetType.COMMENT) {
                 s.setObject(2, d.feedbackId().value());
                 s.setString(3, d.targetId());
-            } else {
-                s.setString(2, d.targetId());
+            } else if (d.targetType() == ModerationTargetType.REVIEW) {
+                throw new UnsupportedOperationException(
+                        "Review moderation requires an explicit Feedback-to-review ownership contract");
             }
             try (ResultSet r = s.executeQuery()) {
                 if (!r.next()) throw new IllegalArgumentException("Moderation target not found in tenant/Feedback scope");
