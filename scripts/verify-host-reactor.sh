@@ -21,6 +21,8 @@ fail() {
 WORKSPACE_ROOT="$(cd -- "$WORKSPACE_ROOT" 2>/dev/null && pwd)" || fail "Workspace root does not exist."
 [[ -f "$WORKSPACE_ROOT/core/framework/pom.xml" ]] || fail "Missing host parent: $WORKSPACE_ROOT/core/framework/pom.xml"
 [[ -f "$FEEDBACK_DIR/pom.xml" ]] || fail "Missing Feedback reactor POM: $FEEDBACK_DIR/pom.xml"
+EXPECTED_FRAMEWORK_DIR="$(cd -- "$FEEDBACK_DIR/../core/framework" 2>/dev/null && pwd)" || fail "Feedback must be a sibling of core/framework in the host workspace."
+[[ "$EXPECTED_FRAMEWORK_DIR" == "$WORKSPACE_ROOT/core/framework" ]] || fail "Feedback checkout is not located beside the configured host core/framework directory."
 
 command -v java >/dev/null 2>&1 || fail "Java is required."
 command -v mvn >/dev/null 2>&1 || fail "Maven is required."
