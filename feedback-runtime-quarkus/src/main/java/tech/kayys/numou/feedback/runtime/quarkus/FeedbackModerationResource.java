@@ -56,7 +56,7 @@ public class FeedbackModerationResource {
             throw new jakarta.ws.rs.BadRequestException("Idempotency-Key header is required");
         }
         var result = decisions.handle(new RecordModerationDecisionCommand(
-                requestContext.tenantId(), requestContext.moderatorId(),
+                trustedTenantId(), trustedModeratorId(),
                 FeedbackId.of(java.util.UUID.fromString(feedbackId)),
                 request.targetType(), request.targetId(), request.action(), request.reasonCode(),
                 request.expectedResourceVersion(), idempotencyKey, clock.instant()));
@@ -74,6 +74,20 @@ public class FeedbackModerationResource {
                 requestContext.tenantId(), requestContext.moderatorId(),
                 FeedbackId.of(java.util.UUID.fromString(feedbackId)), limit, offset));
         return noStore(Response.ok(result)).build();
+    }
+
+    private tech.kayys.numou.foundation.domain.tenant.TenantId trustedTenantId() {
+        var tenant = requestContext.tenantId();
+        if (tenant == null) throw new SecurityException("Authenticated tenant context is required");
+        return tenant;
+    }
+
+    private String trustedModeratorId() {
+        String moderator = requestContext.moderatorId();
+        if (moderator == null || moderator.isBlank() || moderator.trim().length() > 200) {
+            throw new SecurityException("Authenticated moderator context is required");
+        }
+        return moderator.trim();
     }
 
     private static Response.ResponseBuilder noStore(Response.ResponseBuilder response) {
