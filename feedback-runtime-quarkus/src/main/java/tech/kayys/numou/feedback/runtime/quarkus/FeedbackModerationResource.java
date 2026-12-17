@@ -71,7 +71,7 @@ public class FeedbackModerationResource {
         int limit = requestedLimit == null ? 25 : requestedLimit;
         int offset = requestedOffset == null ? 0 : requestedOffset;
         var result = history.handle(new ListModerationHistoryQuery(
-                requestContext.tenantId(), requestContext.moderatorId(),
+                trustedTenantId(), trustedModeratorId(),
                 FeedbackId.of(java.util.UUID.fromString(feedbackId)), limit, offset));
         return noStore(Response.ok(result)).build();
     }
