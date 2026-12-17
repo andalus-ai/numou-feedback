@@ -15,7 +15,7 @@ POST requires an `Idempotency-Key` header and a body containing only:
 - `reasonCode`
 - `expectedResourceVersion`
 
-Tenant ID, moderator ID and decision timestamp are never accepted from request JSON, query parameters or headers. Tenant and moderator are resolved from the host-provided `FeedbackModerationRequestContext`; decision time comes from the injected Clock. The API returns 201 for a new decision and 200 for an idempotent replay.
+Tenant ID, moderator ID and decision timestamp are never accepted from request JSON, query parameters or headers. Tenant and moderator are resolved from the host-provided `FeedbackModerationRequestContext`; decision time comes from the injected Clock. The API returns 201 for a new decision and 200 for an idempotent replay. The idempotency fingerprint excludes the server-generated decision timestamp, so a retry arriving later still resolves to the original decision instead of being rejected as a different request.
 
 GET accepts bounded `limit` (default 25, maximum 100) and `offset` (default 0, maximum 100000). It returns decision metadata only, never feedback body, respondent answers or attachment content.
 
