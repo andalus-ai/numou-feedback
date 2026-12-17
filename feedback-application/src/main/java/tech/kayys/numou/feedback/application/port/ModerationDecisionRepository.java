@@ -4,6 +4,7 @@ import tech.kayys.numou.feedback.application.command.RecordModerationDecisionRes
 import tech.kayys.numou.feedback.domain.moderation.ModerationDecision;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -21,4 +22,8 @@ public interface ModerationDecisionRepository {
 
     RecordModerationDecisionResult recordAtomically(
             ModerationDecision decision, String idempotencyKey, String requestFingerprint);
+
+    /** Returns newest-first audit decisions for one Feedback aggregate, scoped to tenant. */
+    List<ModerationDecision> findHistory(TenantId tenantId, tech.kayys.numou.feedback.domain.FeedbackId feedbackId,
+                                         int limit, int offset);
 }
