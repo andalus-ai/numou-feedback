@@ -35,6 +35,34 @@ import java.time.Clock;
 public class FeedbackPublicInvitationWiring {
     @Produces
     @ApplicationScoped
+    @DefaultBean
+    ModerationAccessPolicy denyModerationByDefault() {
+        return (tenant, moderator, feedback, targetType, targetId, action) -> false;
+    }
+
+    @Produces
+    @ApplicationScoped
+    @DefaultBean
+    ModerationHistoryAccessPolicy denyModerationHistoryByDefault() {
+        return (tenant, moderator, feedback) -> false;
+    }
+
+    @Produces
+    @ApplicationScoped
+    @DefaultBean
+    FeedbackModerationRequestContext unauthenticatedModerationContext() {
+        return new FeedbackModerationRequestContext() {
+            @Override public tech.kayys.numou.foundation.domain.tenant.TenantId tenantId() {
+                throw new SecurityException("Host must provide authenticated tenant context");
+            }
+            @Override public String moderatorId() {
+                throw new SecurityException("Host must provide authenticated moderator context");
+            }
+        };
+    }
+
+    @Produces
+    @ApplicationScoped
     PostgresModerationDecisionRepository moderationDecisionRepository(DataSource dataSource) {
         return new PostgresModerationDecisionRepository(dataSource);
     }
