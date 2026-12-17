@@ -65,15 +65,22 @@ public final class RecordModerationDecisionHandler {
 
     private static String fingerprint(RecordModerationDecisionCommand command,
                                        String moderatorId, String targetId) {
-        String canonical = String.join("|",
+        String[] fields = {
                 command.feedbackId().toString(),
                 command.targetType().name(),
                 targetId,
                 command.action().name(),
                 command.reasonCode().name(),
                 moderatorId,
-                Long.toString(command.expectedResourceVersion()),
-                command.decidedAt().toString());
+                Long.toString(command.expectedResourceVersion())
+        };
+        // Length-prefix each field so delimiter characters inside IDs cannot create
+        // ambiguous fingerprints. Server-generated decidedAt is intentionally excluded.
+        StringBuilder canonicalBuilder = new StringBuilder();
+        for (String field : fields) {
+            canonicalBuilder.append(field.length()).append(':').append(field);
+        }
+        String canonical = canonicalBuilder.toString();
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(canonical.getBytes(StandardCharsets.UTF_8)));
