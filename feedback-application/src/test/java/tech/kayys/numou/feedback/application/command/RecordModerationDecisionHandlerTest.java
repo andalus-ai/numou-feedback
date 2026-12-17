@@ -96,6 +96,12 @@ class RecordModerationDecisionHandlerTest {
         }
 
         @Override
+        public java.util.List<ModerationDecision> findHistory(
+                TenantId tenantId, FeedbackId feedbackId, int limit, int offset) {
+            return java.util.List.of();
+        }
+
+        @Override
         public RecordModerationDecisionResult recordAtomically(
                 ModerationDecision decision, String idempotencyKey, String requestFingerprint) {
             writeCount.incrementAndGet();
