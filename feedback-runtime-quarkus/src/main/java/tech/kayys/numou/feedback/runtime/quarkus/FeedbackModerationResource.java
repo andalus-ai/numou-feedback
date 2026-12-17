@@ -23,6 +23,7 @@ import tech.kayys.numou.feedback.domain.moderation.ModerationReasonCode;
 import tech.kayys.numou.feedback.domain.moderation.ModerationTargetType;
 
 import java.time.Clock;
+import java.util.function.Supplier;
 
 /** Authenticated moderation command and audit-history endpoints. */
 @Blocking
@@ -65,11 +66,11 @@ public class FeedbackModerationResource {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new jakarta.ws.rs.BadRequestException("Idempotency-Key header is required");
         }
-        var result = decisions.handle(new RecordModerationDecisionCommand(
+        var result = authorized(() -> decisions.handle(new RecordModerationDecisionCommand(
                 trustedTenantId(), trustedModeratorId(),
                 FeedbackId.of(java.util.UUID.fromString(feedbackId)),
                 request.targetType(), request.targetId(), request.action(), request.reasonCode(),
-                request.expectedResourceVersion(), idempotencyKey, clock.instant()));
+                request.expectedResourceVersion(), idempotencyKey, clock.instant())));
         return noStore(Response.status(result.replayed()
                 ? Response.Status.OK : Response.Status.CREATED).entity(result)).build();
     }
@@ -80,10 +81,28 @@ public class FeedbackModerationResource {
                          @QueryParam("offset") Integer requestedOffset) {
         int limit = requestedLimit == null ? 25 : requestedLimit;
         int offset = requestedOffset == null ? 0 : requestedOffset;
-        var result = history.handle(new ListModerationHistoryQuery(
+        var result = authorized(() -> history.handle(new ListModerationHistoryQuery(
                 trustedTenantId(), trustedModeratorId(),
-                FeedbackId.of(java.util.UUID.fromString(feedbackId)), limit, offset));
+                FeedbackId.of(java.util.UUID.fromString(feedbackId)), limit, offset)));
         return noStore(Response.ok(result)).build();
+    }
+
+    private static <T> T authorized(Supplier<T> operation) {
+        try {
+            return operation.get();
+        } catch (SecurityException denied) {
+            throw new FeedbackModerationHttpException(Response.Status.FORBIDDEN,
+                    "FORBIDDEN", "Moderation permission is required");
+        } catch (UnsupportedOperationException unsupported) {
+            throw new FeedbackModerationHttpException(Response.Status.CONFLICT,
+                    "UNSUPPORTED_TARGET", "This moderation target is not supported yet");
+        } catch (IllegalStateException conflict) {
+            throw new FeedbackModerationHttpException(Response.Status.CONFLICT,
+                    "CONFLICT", "Moderation state changed; reload and retry");
+        } catch (IllegalArgumentException invalid) {
+            throw new FeedbackModerationHttpException(Response.Status.BAD_REQUEST,
+                    "INVALID_REQUEST", "Moderation request is invalid");
+        }
     }
 
     private tech.kayys.numou.foundation.domain.tenant.TenantId trustedTenantId() {
