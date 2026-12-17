@@ -52,6 +52,16 @@ public class FeedbackModerationResource {
                            @HeaderParam("Idempotency-Key") String idempotencyKey,
                            ModerationDecisionRequest request) {
         if (request == null) throw new jakarta.ws.rs.BadRequestException("Request body is required");
+        if (request.targetType() == null || request.action() == null || request.reasonCode() == null
+                || request.expectedResourceVersion() == null) {
+            throw new jakarta.ws.rs.BadRequestException("targetType, action, reasonCode and expectedResourceVersion are required");
+        }
+        if (request.targetId() == null || request.targetId().isBlank() || request.targetId().length() > 200) {
+            throw new jakarta.ws.rs.BadRequestException("targetId must contain 1..200 characters");
+        }
+        if (request.expectedResourceVersion() < 0) {
+            throw new jakarta.ws.rs.BadRequestException("expectedResourceVersion cannot be negative");
+        }
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new jakarta.ws.rs.BadRequestException("Idempotency-Key header is required");
         }
@@ -98,5 +108,5 @@ public class FeedbackModerationResource {
 
     public record ModerationDecisionRequest(ModerationTargetType targetType, String targetId,
                                             ModerationAction action, ModerationReasonCode reasonCode,
-                                            long expectedResourceVersion) { }
+                                            Long expectedResourceVersion) { }
 }
