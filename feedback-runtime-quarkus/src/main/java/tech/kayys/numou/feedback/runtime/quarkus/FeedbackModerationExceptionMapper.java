@@ -10,7 +10,7 @@ public class FeedbackModerationExceptionMapper implements ExceptionMapper<Runtim
     @Override
     public Response toResponse(RuntimeException failure) {
         if (failure instanceof jakarta.ws.rs.WebApplicationException web) {
-            return web.getResponse();
+            return noStore(Response.fromResponse(web.getResponse())).build();
         }
         if (failure instanceof UnsupportedOperationException) {
             return noStore(Response.status(Response.Status.CONFLICT)
