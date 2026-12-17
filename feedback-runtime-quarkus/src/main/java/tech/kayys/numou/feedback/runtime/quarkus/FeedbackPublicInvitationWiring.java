@@ -5,14 +5,20 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresFeedbackSurveyRepository;
+import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationDecisionRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresPublicInvitationRateLimitRepository;
 import tech.kayys.numou.feedback.adapter.survey.SurveyResponseSubmissionBridge;
 import tech.kayys.numou.feedback.application.command.SubmitDistributedSurveyResponseHandler;
+import tech.kayys.numou.feedback.application.command.RecordModerationDecisionHandler;
 import tech.kayys.numou.feedback.application.port.DistributedSurveyResponsePort;
 import tech.kayys.numou.feedback.application.port.PublicInvitationRateLimitRepository;
+import tech.kayys.numou.feedback.application.port.ModerationAccessPolicy;
+import tech.kayys.numou.feedback.application.port.ModerationDecisionRepository;
+import tech.kayys.numou.feedback.application.port.ModerationHistoryAccessPolicy;
 import tech.kayys.numou.feedback.application.port.PublicSurveyAccessPort;
 import tech.kayys.numou.feedback.application.port.SurveyDistributionRepository;
 import tech.kayys.numou.feedback.application.query.ResolveSurveyDistributionHandler;
+import tech.kayys.numou.feedback.application.query.ListModerationHistoryHandler;
 import tech.kayys.numou.feedback.application.service.PublicInvitationRateLimiter;
 import tech.kayys.numou.feedback.application.service.PublicSurveyInvitationService;
 import tech.kayys.numou.survey.application.port.in.ResponseUseCase;
@@ -27,6 +33,26 @@ import java.time.Clock;
  */
 @ApplicationScoped
 public class FeedbackPublicInvitationWiring {
+    @Produces
+    @ApplicationScoped
+    PostgresModerationDecisionRepository moderationDecisionRepository(DataSource dataSource) {
+        return new PostgresModerationDecisionRepository(dataSource);
+    }
+
+    @Produces
+    @ApplicationScoped
+    RecordModerationDecisionHandler recordModerationDecisionHandler(
+            ModerationDecisionRepository repository, ModerationAccessPolicy accessPolicy) {
+        return new RecordModerationDecisionHandler(repository, accessPolicy);
+    }
+
+    @Produces
+    @ApplicationScoped
+    ListModerationHistoryHandler listModerationHistoryHandler(
+            ModerationDecisionRepository repository, ModerationHistoryAccessPolicy accessPolicy) {
+        return new ListModerationHistoryHandler(repository, accessPolicy);
+    }
+
     @Produces
     @ApplicationScoped
     PostgresFeedbackSurveyRepository feedbackSurveyRepository(DataSource dataSource) {
