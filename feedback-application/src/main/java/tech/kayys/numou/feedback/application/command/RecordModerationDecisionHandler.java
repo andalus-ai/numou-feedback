@@ -72,8 +72,7 @@ public final class RecordModerationDecisionHandler {
                 command.action().name(),
                 command.reasonCode().name(),
                 moderatorId,
-                Long.toString(command.expectedResourceVersion()),
-                command.decidedAt().toString());
+                Long.toString(command.expectedResourceVersion()));
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(canonical.getBytes(StandardCharsets.UTF_8)));
