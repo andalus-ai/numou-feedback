@@ -28,7 +28,11 @@ class RecordModerationDecisionHandlerTest {
         RecordModerationDecisionCommand command = command(tenant, feedbackId, "moderator-1");
 
         RecordModerationDecisionResult first = handler.handle(command);
-        RecordModerationDecisionResult retry = handler.handle(command);
+        RecordModerationDecisionCommand retriedAtLaterTime = new RecordModerationDecisionCommand(
+                command.tenantId(), command.moderatorId(), command.feedbackId(), command.targetType(),
+                command.targetId(), command.action(), command.reasonCode(),
+                command.expectedResourceVersion(), command.idempotencyKey(), NOW.plusSeconds(30));
+        RecordModerationDecisionResult retry = handler.handle(retriedAtLaterTime);
 
         assertEquals(ModerationAction.HIDE_CONTENT, first.decision().action());
         assertEquals(tenant, first.decision().tenantId());
