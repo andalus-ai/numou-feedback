@@ -72,7 +72,7 @@ class FeedbackModerationResourceTest {
         var resource = new FeedbackModerationResource(decisions, history, missing,
                 Clock.systemUTC());
         FeedbackId id = FeedbackId.generate();
-        assertThrows(SecurityException.class, () -> resource.record(id.toString(), "key",
+        assertThrows(FeedbackModerationHttpException.class, () -> resource.record(id.toString(), "key",
                 new FeedbackModerationResource.ModerationDecisionRequest(
                         ModerationTargetType.FEEDBACK, id.toString(), ModerationAction.HIDE_CONTENT,
                         ModerationReasonCode.SPAM, 0)));
