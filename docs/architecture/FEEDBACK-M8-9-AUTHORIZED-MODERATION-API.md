@@ -26,7 +26,7 @@ The optional Quarkus runtime requires the host to provide:
 - `ModerationAccessPolicy`: authorizes each write against the authenticated principal, tenant, parent Feedback, target and action.
 - `ModerationHistoryAccessPolicy`: separately authorizes access to audit history; write permission does not imply audit-read permission.
 
-The runtime wires the Feedback PostgreSQL repository and application handlers. A host must not implement these interfaces by trusting client-supplied IDs. If any required provider is missing, the host composition should fail rather than silently allow access.
+The runtime wires the Feedback PostgreSQL repository and application handlers. It also supplies `@DefaultBean` implementations that deny moderation and history access and throw when tenant/principal context is requested. A host can override these defaults with authenticated implementations. Missing host security integration therefore fails closed at request time rather than silently allowing access or preventing unrelated public-invitation composition.
 
 ## Persistence and audit
 
