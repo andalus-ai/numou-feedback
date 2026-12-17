@@ -169,6 +169,45 @@ class PostgresModerationDecisionRepositoryTest {
         }
     }
 
+
+    @Test
+    void moderationHistoryIsTenantScopedNewestFirstAndPaginated() {
+        TenantId tenant = TenantId.generate();
+        TenantId otherTenant = TenantId.generate();
+        Feedback feedback = createFeedback(tenant, "history-feedback");
+        Feedback other = createFeedback(otherTenant, "history-other-feedback");
+        PostgresModerationDecisionRepository repository = new PostgresModerationDecisionRepository(dataSource);
+
+        ModerationDecision first = ModerationDecision.record(tenant, feedback.id(),
+                ModerationTargetType.FEEDBACK, feedback.id().toString(),
+                ModerationAction.HIDE_CONTENT, ModerationReasonCode.SPAM,
+                new FeedbackActor("staff", "moderator-a"),
+                Instant.parse("2026-12-17T10:00:00Z"), 0);
+        repository.recordAtomically(first, "history-first", "1".repeat(64));
+
+        ModerationDecision second = ModerationDecision.record(tenant, feedback.id(),
+                ModerationTargetType.FEEDBACK, feedback.id().toString(),
+                ModerationAction.RESTORE_CONTENT, ModerationReasonCode.FALSE_POSITIVE,
+                new FeedbackActor("staff", "moderator-b"),
+                Instant.parse("2026-12-17T11:00:00Z"), 1);
+        repository.recordAtomically(second, "history-second", "2".repeat(64));
+
+        ModerationDecision unrelated = ModerationDecision.record(otherTenant, other.id(),
+                ModerationTargetType.FEEDBACK, other.id().toString(),
+                ModerationAction.MARK_AS_SPAM, ModerationReasonCode.SPAM,
+                new FeedbackActor("staff", "other-moderator"),
+                Instant.parse("2026-12-17T12:00:00Z"), 0);
+        repository.recordAtomically(unrelated, "history-other", "3".repeat(64));
+
+        var firstPage = repository.findHistory(tenant, feedback.id(), 2, 0);
+        assertEquals(2, firstPage.size());
+        assertEquals(second.decisionId(), firstPage.get(0).decisionId());
+        assertEquals(first.decisionId(), firstPage.get(1).decisionId());
+        assertEquals("moderator-b", firstPage.get(0).moderator().actorId());
+        assertTrue(repository.findHistory(otherTenant, feedback.id(), 10, 0).isEmpty());
+        assertEquals(1, repository.findHistory(tenant, feedback.id(), 1, 1).size());
+    }
+
     private static Feedback createFeedback(TenantId tenant, String key) {
         Feedback feedback = Feedback.submit(FeedbackId.generate(), tenant,
                 new FeedbackActor("user", UUID.randomUUID().toString()), FeedbackKind.BUG,
