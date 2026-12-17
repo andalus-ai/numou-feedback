@@ -9,6 +9,13 @@ import jakarta.ws.rs.ext.Provider;
 public class FeedbackModerationExceptionMapper implements ExceptionMapper<RuntimeException> {
     @Override
     public Response toResponse(RuntimeException failure) {
+        if (failure instanceof jakarta.ws.rs.WebApplicationException web) {
+            return web.getResponse();
+        }
+        if (failure instanceof UnsupportedOperationException) {
+            return Response.status(Response.Status.CONFLICT)
+                    .entity(new ErrorResponse("UNSUPPORTED_TARGET", "This moderation target is not supported yet")).build();
+        }
         if (failure instanceof SecurityException) {
             return Response.status(Response.Status.FORBIDDEN)
                     .entity(new ErrorResponse("FORBIDDEN", "Moderation permission is required")).build();
