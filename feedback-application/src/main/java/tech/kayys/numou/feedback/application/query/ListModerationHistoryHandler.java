@@ -39,6 +39,6 @@ public final class ListModerationHistoryHandler {
         boolean hasMore = rows.size() > query.limit();
         var page = hasMore ? rows.subList(0, query.limit()) : rows;
         return new ListModerationHistoryResult(page, hasMore,
-                hasMore ? query.offset() + page.size() : -1);
+                query.offset() + page.size());
     }
 }
