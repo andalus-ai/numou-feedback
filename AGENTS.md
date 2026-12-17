@@ -35,6 +35,7 @@ Do not introduce duplicate shared primitives when a compatible Foundation contra
 10. Never expose pending or unscanned Document evidence as available.
 11. Migrations are append-only. Never rewrite an already released migration; preserve ordering and document compatibility.
 12. Public Feedback reads must suppress hidden and spam-flagged records. Public comment reads must also suppress hidden/spam comments and comments under hidden/spam Feedback parents. Keep internal/staff reads separate and require host authorization.
+13. Moderation APIs must derive tenant and moderator identity from host-authenticated context, never request data. Authorize writes and audit-history reads separately before repository access. Keep history tenant-scoped, bounded, newest-first and free of feedback/answer content.
 
 ## Quarkus 4 platform rules
 
