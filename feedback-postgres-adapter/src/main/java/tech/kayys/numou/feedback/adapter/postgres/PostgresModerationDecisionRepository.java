@@ -286,6 +286,38 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
         }
     }
 
+
+    @Override
+    public java.util.List<ModerationDecision> findHistory(
+            TenantId tenantId, FeedbackId feedbackId, int limit, int offset) {
+        Objects.requireNonNull(tenantId, "tenantId cannot be null");
+        Objects.requireNonNull(feedbackId, "feedbackId cannot be null");
+        if (limit < 1 || limit > 101) throw new IllegalArgumentException("limit must be between 1 and 101");
+        if (offset < 0 || offset > 100_000) throw new IllegalArgumentException("offset must be between 0 and 100000");
+        String sql = """
+                SELECT decision_id, tenant_id, feedback_id, target_type, target_id,
+                       action, reason_code, moderator_type, moderator_id,
+                       decided_at, expected_resource_version
+                  FROM feedback_moderation_decisions
+                 WHERE tenant_id = ? AND feedback_id = ?
+                 ORDER BY decided_at DESC, decision_id DESC
+                 LIMIT ? OFFSET ?
+                """;
+        try (Connection c = dataSource.getConnection(); PreparedStatement s = c.prepareStatement(sql)) {
+            s.setObject(1, tenantId.value());
+            s.setObject(2, feedbackId.value());
+            s.setInt(3, limit);
+            s.setInt(4, offset);
+            try (ResultSet rows = s.executeQuery()) {
+                java.util.List<ModerationDecision> result = new java.util.ArrayList<>();
+                while (rows.next()) result.add(map(rows));
+                return java.util.List.copyOf(result);
+            }
+        } catch (SQLException e) {
+            throw new FeedbackPersistenceException("Unable to read moderation history", e);
+        }
+    }
+
     private static ModerationDecision map(ResultSet r) throws SQLException {
         return new ModerationDecision(
                 r.getObject("decision_id", UUID.class),
