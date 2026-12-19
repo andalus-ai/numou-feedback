@@ -123,6 +123,49 @@ class PostgresModerationPolicyRepositoryTest {
         assertEquals("Tenant A", repository.find(tenant, id).orElseThrow().name());
     }
 
+
+    @Test
+    void findsOnlyCurrentEnabledPoliciesMatchingTenantScopeAndEffectivePeriod() {
+        TenantId tenant = TenantId.generate();
+        UUID exactId = UUID.randomUUID();
+        UUID broadId = UUID.randomUUID();
+        UUID disabledId = UUID.randomUUID();
+        UUID otherTenantId = UUID.randomUUID();
+        PostgresModerationPolicyRepository repository = new PostgresModerationPolicyRepository(dataSource);
+        Instant now = Instant.parse("2026-12-19T12:00:00Z");
+        repository.saveNextVersion(scopedPolicy(tenant, exactId, 1, "exact", true,
+                "community", "comment", now.minusSeconds(60), null), 0);
+        repository.saveNextVersion(scopedPolicy(tenant, broadId, 1, "broad", true,
+                null, null, now.minusSeconds(60), null), 0);
+        repository.saveNextVersion(scopedPolicy(tenant, disabledId, 1, "disabled", false,
+                "community", "comment", now.minusSeconds(60), null), 0);
+        repository.saveNextVersion(scopedPolicy(TenantId.generate(), otherTenantId, 1, "other tenant", true,
+                "community", "comment", now.minusSeconds(60), null), 0);
+
+        var found = repository.findApplicable(tenant, "community", "COMMENT",
+                ModerationTargetType.COMMENT, now);
+        assertEquals(2, found.size());
+        assertEquals(exactId, found.get(0).policyId());
+        assertEquals(broadId, found.get(1).policyId());
+    }
+
+    @Test
+    void excludesPoliciesOutsideEffectivePeriod() {
+        TenantId tenant = TenantId.generate();
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-19T12:00:00Z");
+        PostgresModerationPolicyRepository repository = new PostgresModerationPolicyRepository(dataSource);
+        repository.saveNextVersion(scopedPolicy(tenant, id, 1, "expired", true,
+                null, null, now.minusSeconds(3600), now.minusSeconds(1)), 0);
+        assertTrue(repository.findApplicable(tenant, null, null, ModerationTargetType.COMMENT, now).isEmpty());
+    }
+
+    private static ModerationPolicy scopedPolicy(TenantId tenant, UUID id, int version, String name,
+            boolean enabled, String group, String contentType, Instant from, Instant until) {
+        return new ModerationPolicy(id, tenant, name, group, contentType,
+                ModerationTargetType.COMMENT, version, enabled, 9000, 95, 2, from, until);
+    }
+
     private static long revisionCount(TenantId tenant, UUID id) {
         try (Connection c = dataSource.getConnection();
              var s = c.prepareStatement("""
