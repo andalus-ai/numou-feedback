@@ -91,6 +91,7 @@ public final class PostgresModerationWorkflowTaskRepository implements Moderatio
             boolean auto = c.getAutoCommit();
             c.setAutoCommit(false);
             try {
+                lockCallbackIdentity(c, tenantId.value(), callbackEventId);
                 Optional<ModerationWorkflowTaskSyncResult> replay =
                         findCallback(c, tenantId.value(), callbackEventId, requestFingerprint);
                 if (replay.isPresent()) {
@@ -128,6 +129,16 @@ public final class PostgresModerationWorkflowTaskRepository implements Moderatio
             }
         } catch (SQLException e) {
             throw new FeedbackPersistenceException("Unable to synchronize Workflow task lifecycle", e);
+        }
+    }
+
+    private void lockCallbackIdentity(Connection c, UUID tenantId, UUID callbackEventId) throws SQLException {
+        // Serialize concurrent deliveries of the same tenant-scoped callback ID, even if a
+        // malicious/replayed request names a different task and would otherwise lock another row.
+        try (PreparedStatement s = c.prepareStatement(
+                "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+            s.setString(1, tenantId + ":" + callbackEventId);
+            s.execute();
         }
     }
 
