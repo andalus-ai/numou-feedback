@@ -286,7 +286,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 + "\"targetId\":" + quote(d.targetId()) + ","
                 + "\"action\":" + quote(d.action().name()) + ","
                 + "\"reasonCode\":" + quote(d.reasonCode().name()) + ","
-                + "\"resourceVersion\":" + nextVersion + "}";
+                + "\"resourceVersion\":" + nextVersion
+                + policyPayloadFields(d.policyEvaluation()) + "}";
         try (PreparedStatement s = c.prepareStatement("""
                 INSERT INTO feedback_outbox
                     (event_id, tenant_id, aggregate_id, event_type, event_version, payload, occurred_at)
@@ -347,6 +348,15 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 r.getTimestamp("decided_at").toInstant(),
                 r.getLong("expected_resource_version"),
                 policyEvaluation(r));
+    }
+
+    private static String policyPayloadFields(ModerationPolicyEvaluation evaluation) {
+        if (evaluation == null) return "";
+        return ",\"policyId\":" + quote(evaluation.policyId().toString())
+                + ",\"policyVersion\":" + evaluation.policyVersion()
+                + ",\"policyDisposition\":" + quote(evaluation.disposition().name())
+                + ",\"policyRiskScore\":" + evaluation.riskScore()
+                + ",\"policyConfidenceBasisPoints\":" + evaluation.confidenceBasisPoints();
     }
 
     private static ModerationPolicyEvaluation policyEvaluation(ResultSet r) throws SQLException {
