@@ -45,13 +45,10 @@ CREATE TABLE feedback_moderation_policy_execution_idempotency (
     execution_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (tenant_id, idempotency_key),
-    CONSTRAINT feedback_policy_execution_idempotency_key_ck CHECK (length(trim(idempotency_key)) BETWEEN 1 AND 200),
-    CONSTRAINT feedback_policy_execution_idempotency_fingerprint_ck CHECK (request_fingerprint ~ '^[0-9a-f]{64}
-        FOREIGN KEY (tenant_id, execution_id)
-        REFERENCES feedback_moderation_policy_executions (tenant_id, execution_id)
-        DEFERRABLE INITIALLY DEFERRED
-);
-),
+    CONSTRAINT feedback_policy_execution_idempotency_key_ck
+        CHECK (length(trim(idempotency_key)) BETWEEN 1 AND 200),
+    CONSTRAINT feedback_policy_execution_idempotency_fingerprint_ck
+        CHECK (request_fingerprint ~ '^[0-9a-f]{64}$'),
     CONSTRAINT feedback_policy_execution_idempotency_fk
         FOREIGN KEY (tenant_id, execution_id)
         REFERENCES feedback_moderation_policy_executions (tenant_id, execution_id)
