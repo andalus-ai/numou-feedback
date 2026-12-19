@@ -31,7 +31,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
         String sql = """
                 SELECT d.decision_id, d.tenant_id, d.feedback_id, d.target_type, d.target_id,
                        d.action, d.reason_code, d.moderator_type, d.moderator_id,
-                       d.decided_at, d.expected_resource_version, d.policy_id, d.policy_version,\n                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points
+                       d.decided_at, d.expected_resource_version, d.policy_id, d.policy_version,
+                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points
                   FROM feedback_moderation_idempotency i
                   JOIN feedback_moderation_decisions d
                     ON d.tenant_id = i.tenant_id AND d.decision_id = i.decision_id
@@ -103,7 +104,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
         String sql = """
                 SELECT d.decision_id, d.tenant_id, d.feedback_id, d.target_type, d.target_id,
                        d.action, d.reason_code, d.moderator_type, d.moderator_id,
-                       d.decided_at, d.expected_resource_version, d.policy_id, d.policy_version,\n                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points, i.request_fingerprint
+                       d.decided_at, d.expected_resource_version, d.policy_id, d.policy_version,
+                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points, i.request_fingerprint
                   FROM feedback_moderation_idempotency i
                   JOIN feedback_moderation_decisions d
                     ON d.tenant_id = i.tenant_id AND d.decision_id = i.decision_id
