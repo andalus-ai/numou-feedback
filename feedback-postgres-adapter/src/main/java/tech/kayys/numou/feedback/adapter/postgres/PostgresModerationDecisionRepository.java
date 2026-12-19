@@ -293,13 +293,18 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
         try (PreparedStatement s = c.prepareStatement("""
                 INSERT INTO feedback_outbox
                     (event_id, tenant_id, aggregate_id, event_type, event_version, payload, occurred_at)
-                VALUES (?, ?, ?, 'feedback.moderation-decision-recorded.v1', 1, ?::jsonb, ?)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
                 """)) {
             s.setObject(1, d.decisionId());
             s.setObject(2, d.tenantId().value());
             s.setObject(3, d.feedbackId().value());
-            s.setString(4, payload);
-            s.setTimestamp(5, Timestamp.from(d.decidedAt()));
+            boolean hasPolicyProvenance = d.policyEvaluation() != null;
+            s.setString(4, hasPolicyProvenance
+                    ? "feedback.moderation-decision-recorded.v2"
+                    : "feedback.moderation-decision-recorded.v1");
+            s.setInt(5, hasPolicyProvenance ? 2 : 1);
+            s.setString(6, payload);
+            s.setTimestamp(7, Timestamp.from(d.decidedAt()));
             s.executeUpdate();
         }
     }
