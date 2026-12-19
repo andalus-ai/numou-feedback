@@ -45,6 +45,47 @@ public final class PostgresModerationPolicyRepository implements ModerationPolic
         }
     }
 
+
+    @Override
+    public java.util.List<ModerationPolicy> findApplicable(TenantId tenantId, String groupId,
+            String contentType, ModerationTargetType targetType, Instant evaluatedAt) {
+        Objects.requireNonNull(tenantId, "tenantId cannot be null");
+        Objects.requireNonNull(targetType, "targetType cannot be null");
+        Objects.requireNonNull(evaluatedAt, "evaluatedAt cannot be null");
+        String sql = """
+                SELECT r.policy_id, r.tenant_id, r.policy_name, r.group_id, r.content_type,
+                       r.target_type, r.version, r.enabled, r.auto_hide_confidence_basis_points,
+                       r.escalation_risk_threshold, r.required_approvals, r.effective_from, r.effective_until
+                  FROM feedback_moderation_policies p
+                  JOIN feedback_moderation_policy_revisions r
+                    ON r.tenant_id = p.tenant_id AND r.policy_id = p.policy_id
+                   AND r.version = p.current_version
+                 WHERE p.tenant_id = ? AND p.enabled = TRUE AND r.enabled = TRUE
+                   AND r.target_type = ?
+                   AND (r.group_id IS NULL OR r.group_id = ?)
+                   AND (r.content_type IS NULL OR LOWER(r.content_type) = LOWER(?))
+                   AND r.effective_from <= ?
+                   AND (r.effective_until IS NULL OR r.effective_until > ?)
+                 ORDER BY (r.group_id IS NOT NULL) DESC,
+                          (r.content_type IS NOT NULL) DESC, r.policy_id
+                """;
+        try (Connection c = dataSource.getConnection(); PreparedStatement s = c.prepareStatement(sql)) {
+            s.setObject(1, tenantId.value());
+            s.setString(2, targetType.name());
+            s.setString(3, groupId);
+            s.setString(4, contentType);
+            s.setTimestamp(5, Timestamp.from(evaluatedAt));
+            s.setTimestamp(6, Timestamp.from(evaluatedAt));
+            try (ResultSet rows = s.executeQuery()) {
+                java.util.List<ModerationPolicy> result = new java.util.ArrayList<>();
+                while (rows.next()) result.add(map(rows));
+                return java.util.List.copyOf(result);
+            }
+        } catch (SQLException e) {
+            throw new FeedbackPersistenceException("Unable to select applicable moderation policies", e);
+        }
+    }
+
     @Override
     public ModerationPolicy saveNextVersion(ModerationPolicy policy, int expectedVersion) {
         Objects.requireNonNull(policy, "policy cannot be null");
