@@ -13,7 +13,6 @@ import tech.kayys.numou.feedback.application.query.ListModerationPolicyRevisions
 import tech.kayys.numou.feedback.domain.moderation.ModerationPolicy;
 import tech.kayys.numou.feedback.domain.moderation.ModerationTargetType;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -29,22 +28,23 @@ public class FeedbackModerationPolicyResource {
     private final GetModerationPolicyHandler reads;
     private final ListModerationPolicyRevisionsHandler history;
     private final FeedbackModerationRequestContext context;
-    private final Clock clock;
 
     @Inject
     public FeedbackModerationPolicyResource(SaveModerationPolicyHandler saves,
             GetModerationPolicyHandler reads, ListModerationPolicyRevisionsHandler history,
-            FeedbackModerationRequestContext context, Clock clock) {
-        this.saves = saves; this.reads = reads; this.history = history; this.context = context; this.clock = clock;
+            FeedbackModerationRequestContext context) {
+        this.saves = saves; this.reads = reads; this.history = history; this.context = context;
     }
 
     @POST
     public Response create(PolicyRequest request) {
         validate(request, true);
         UUID id = UUID.randomUUID();
-        ModerationPolicy policy = toPolicy(id, 1, request);
-        var result = authorized(() -> saves.handle(new SaveModerationPolicyCommand(
-                tenant(), actor(), policy, 0)));
+        var result = authorized(() -> {
+            var trustedTenant = tenant();
+            ModerationPolicy policy = toPolicy(id, 1, request, trustedTenant);
+            return saves.handle(new SaveModerationPolicyCommand(trustedTenant, actor(), policy, 0));
+        });
         return noStore(Response.status(Response.Status.CREATED).entity(result.policy())).build();
     }
 
@@ -54,9 +54,11 @@ public class FeedbackModerationPolicyResource {
         validate(request, false);
         UUID id = parseId(policyId);
         int expected = request.expectedVersion();
-        ModerationPolicy policy = toPolicy(id, expected + 1, request);
-        var result = authorized(() -> saves.handle(new SaveModerationPolicyCommand(
-                tenant(), actor(), policy, expected)));
+        var result = authorized(() -> {
+            var trustedTenant = tenant();
+            ModerationPolicy policy = toPolicy(id, expected + 1, request, trustedTenant);
+            return saves.handle(new SaveModerationPolicyCommand(trustedTenant, actor(), policy, expected));
+        });
         return noStore(Response.ok(result.policy())).build();
     }
 
@@ -79,8 +81,9 @@ public class FeedbackModerationPolicyResource {
         return noStore(Response.ok(result)).build();
     }
 
-    private ModerationPolicy toPolicy(UUID id, int version, PolicyRequest r) {
-        return new ModerationPolicy(id, tenant(), r.name(), r.groupId(), r.contentType(), r.targetType(),
+    private ModerationPolicy toPolicy(UUID id, int version, PolicyRequest r,
+            tech.kayys.numou.foundation.domain.tenant.TenantId trustedTenant) {
+        return new ModerationPolicy(id, trustedTenant, r.name(), r.groupId(), r.contentType(), r.targetType(),
                 version, r.enabled(), r.autoHideConfidenceBasisPoints(), r.escalationRiskThreshold(),
                 r.requiredApprovals(), r.effectiveFrom(), r.effectiveUntil());
     }
