@@ -4,11 +4,11 @@
 
 Numou Feedback is a reusable, tenant-owned capability. Keep it usable from a modular monolith or a separately deployed service. Do not turn it into a Support, Survey, Identity, Customer, Document, Notification, or Workflow implementation.
 
-- Feedback owns submissions, triage state, ratings/reviews, discussion, invitation grants, lifecycle commands and their integration events.
+- Feedback owns submissions, triage state, ratings/reviews, discussion, invitation grants, lifecycle commands, moderation policies and their integration events.
 - Survey owns survey definitions, respondent sessions, answer validation, scoring and survey lifecycle.
 - Support owns support cases, conversations and SLAs.
 - Document owns binary storage, scanning, versions, retention and download authorization.
-- Resolve actor identity and permissions through host-provided Identity/Security ports. Never treat an actor reference as authorization.
+- Identity/Security owns authentication and authorization infrastructure; Feedback consumes host-provided policy ports.\n- Workflow owns escalation orchestration, approval assignment, deadlines and retries. Notification owns delivery channels.\n- Resolve actor identity and permissions through host-provided Identity/Security ports. Never treat an actor reference as authorization.
 
 ## Module boundaries
 
@@ -35,7 +35,7 @@ Do not introduce duplicate shared primitives when a compatible Foundation contra
 10. Never expose pending or unscanned Document evidence as available.
 11. Migrations are append-only. Never rewrite an already released migration; preserve ordering and document compatibility.
 12. Public Feedback reads must suppress hidden and spam-flagged records. Public comment reads must also suppress hidden/spam comments and comments under hidden/spam Feedback parents. Keep internal/staff reads separate and require host authorization.
-13. Moderation APIs must derive tenant and moderator identity from host-authenticated context, never request data. Authorize writes and audit-history reads separately before repository access. Keep history tenant-scoped, bounded, newest-first and free of feedback/answer content.
+13. Moderation APIs must derive tenant and moderator identity from host-authenticated context, never request data. Authorize writes and audit-history reads separately before repository access. Keep history tenant-scoped, bounded, newest-first and free of feedback/answer content.\n14. Moderation policy administration must be tenant-scoped, host-authorized and optimistic-concurrency protected. Revisions are append-only.\n15. Escalation is delegated to Numou Workflow through an idempotent, privacy-safe integration contract. Feedback must not implement workflow orchestration or notification delivery.
 
 ## Quarkus 4 platform rules
 
