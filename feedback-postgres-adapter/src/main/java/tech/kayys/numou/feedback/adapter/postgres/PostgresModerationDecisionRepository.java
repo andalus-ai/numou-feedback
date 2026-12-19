@@ -31,7 +31,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
         String sql = """
                 SELECT d.decision_id, d.tenant_id, d.feedback_id, d.target_type, d.target_id,
                        d.action, d.reason_code, d.moderator_type, d.moderator_id,
-                       d.decided_at, d.expected_resource_version
+                       d.decided_at, d.expected_resource_version, d.policy_id, d.policy_version,
+                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points
                   FROM feedback_moderation_idempotency i
                   JOIN feedback_moderation_decisions d
                     ON d.tenant_id = i.tenant_id AND d.decision_id = i.decision_id
@@ -103,7 +104,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
         String sql = """
                 SELECT d.decision_id, d.tenant_id, d.feedback_id, d.target_type, d.target_id,
                        d.action, d.reason_code, d.moderator_type, d.moderator_id,
-                       d.decided_at, d.expected_resource_version, i.request_fingerprint
+                       d.decided_at, d.expected_resource_version, d.policy_id, d.policy_version,
+                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points, i.request_fingerprint
                   FROM feedback_moderation_idempotency i
                   JOIN feedback_moderation_decisions d
                     ON d.tenant_id = i.tenant_id AND d.decision_id = i.decision_id
@@ -229,8 +231,9 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
         try (PreparedStatement s = c.prepareStatement("""
                 INSERT INTO feedback_moderation_decisions
                     (decision_id, tenant_id, feedback_id, target_type, target_id, action, reason_code,
-                     moderator_type, moderator_id, decided_at, expected_resource_version, resulting_resource_version)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     moderator_type, moderator_id, decided_at, expected_resource_version, resulting_resource_version,
+                     policy_id, policy_version, policy_disposition, policy_risk_score, policy_confidence_basis_points)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """)) {
             s.setObject(1, d.decisionId());
             s.setObject(2, d.tenantId().value());
@@ -244,6 +247,20 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
             s.setTimestamp(10, Timestamp.from(d.decidedAt()));
             s.setLong(11, d.expectedResourceVersion());
             s.setLong(12, nextVersion);
+            ModerationPolicyEvaluation evaluation = d.policyEvaluation();
+            if (evaluation == null) {
+                s.setNull(13, Types.OTHER);
+                s.setNull(14, Types.INTEGER);
+                s.setNull(15, Types.VARCHAR);
+                s.setNull(16, Types.INTEGER);
+                s.setNull(17, Types.INTEGER);
+            } else {
+                s.setObject(13, evaluation.policyId());
+                s.setInt(14, evaluation.policyVersion());
+                s.setString(15, evaluation.disposition().name());
+                s.setInt(16, evaluation.riskScore());
+                s.setInt(17, evaluation.confidenceBasisPoints());
+            }
             s.executeUpdate();
         }
     }
@@ -271,17 +288,23 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 + "\"targetId\":" + quote(d.targetId()) + ","
                 + "\"action\":" + quote(d.action().name()) + ","
                 + "\"reasonCode\":" + quote(d.reasonCode().name()) + ","
-                + "\"resourceVersion\":" + nextVersion + "}";
+                + "\"resourceVersion\":" + nextVersion
+                + policyPayloadFields(d.policyEvaluation()) + "}";
         try (PreparedStatement s = c.prepareStatement("""
                 INSERT INTO feedback_outbox
                     (event_id, tenant_id, aggregate_id, event_type, event_version, payload, occurred_at)
-                VALUES (?, ?, ?, 'feedback.moderation-decision-recorded.v1', 1, ?::jsonb, ?)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
                 """)) {
             s.setObject(1, d.decisionId());
             s.setObject(2, d.tenantId().value());
             s.setObject(3, d.feedbackId().value());
-            s.setString(4, payload);
-            s.setTimestamp(5, Timestamp.from(d.decidedAt()));
+            boolean hasPolicyProvenance = d.policyEvaluation() != null;
+            s.setString(4, hasPolicyProvenance
+                    ? "feedback.moderation-decision-recorded.v2"
+                    : "feedback.moderation-decision-recorded.v1");
+            s.setInt(5, hasPolicyProvenance ? 2 : 1);
+            s.setString(6, payload);
+            s.setTimestamp(7, Timestamp.from(d.decidedAt()));
             s.executeUpdate();
         }
     }
@@ -297,7 +320,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
         String sql = """
                 SELECT decision_id, tenant_id, feedback_id, target_type, target_id,
                        action, reason_code, moderator_type, moderator_id,
-                       decided_at, expected_resource_version
+                       decided_at, expected_resource_version, policy_id, policy_version,
+                       policy_disposition, policy_risk_score, policy_confidence_basis_points
                   FROM feedback_moderation_decisions
                  WHERE tenant_id = ? AND feedback_id = ?
                  ORDER BY decided_at DESC, decision_id DESC
@@ -329,7 +353,25 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 ModerationReasonCode.valueOf(r.getString("reason_code")),
                 new FeedbackActor(r.getString("moderator_type"), r.getString("moderator_id")),
                 r.getTimestamp("decided_at").toInstant(),
-                r.getLong("expected_resource_version"));
+                r.getLong("expected_resource_version"),
+                policyEvaluation(r));
+    }
+
+    private static String policyPayloadFields(ModerationPolicyEvaluation evaluation) {
+        if (evaluation == null) return "";
+        return ",\"policyId\":" + quote(evaluation.policyId().toString())
+                + ",\"policyVersion\":" + evaluation.policyVersion()
+                + ",\"policyDisposition\":" + quote(evaluation.disposition().name())
+                + ",\"policyRiskScore\":" + evaluation.riskScore()
+                + ",\"policyConfidenceBasisPoints\":" + evaluation.confidenceBasisPoints();
+    }
+
+    private static ModerationPolicyEvaluation policyEvaluation(ResultSet r) throws SQLException {
+        UUID policyId = r.getObject("policy_id", UUID.class);
+        if (policyId == null) return null;
+        return new ModerationPolicyEvaluation(policyId, r.getInt("policy_version"),
+                ModerationPolicyDisposition.valueOf(r.getString("policy_disposition")),
+                r.getInt("policy_risk_score"), r.getInt("policy_confidence_basis_points"));
     }
 
     private static String quote(String value) {
