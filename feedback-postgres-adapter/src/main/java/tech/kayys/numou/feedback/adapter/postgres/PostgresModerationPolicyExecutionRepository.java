@@ -54,6 +54,7 @@ public final class PostgresModerationPolicyExecutionRepository implements Modera
                 // The deferred FK allows reservation before target mutation; concurrent reuse blocks
                 // on the tenant/key primary key before either request can apply an outcome.
                 insertIdempotency(c, execution, key, fingerprint);
+                assertCurrentPolicyRevision(c, execution);
                 TargetState target = lockTarget(c, execution);
                 if (target.version != execution.expectedResourceVersion())
                     throw new IllegalStateException("Moderation target optimistic concurrency conflict");
@@ -121,6 +122,24 @@ public final class PostgresModerationPolicyExecutionRepository implements Modera
             s.setString(3, fingerprint);
             s.setObject(4, e.executionId());
             s.executeUpdate();
+        }
+    }
+
+    private void assertCurrentPolicyRevision(Connection c, ModerationPolicyExecution e) throws SQLException {
+        try (PreparedStatement s = c.prepareStatement("""
+                SELECT current_version, enabled
+                  FROM feedback_moderation_policies
+                 WHERE tenant_id = ? AND policy_id = ?
+                 FOR SHARE
+                """)) {
+            s.setObject(1, e.tenantId().value());
+            s.setObject(2, e.evaluation().policyId());
+            try (ResultSet r = s.executeQuery()) {
+                if (!r.next() || !r.getBoolean("enabled")
+                        || r.getInt("current_version") != e.evaluation().policyVersion()) {
+                    throw new IllegalStateException("Moderation policy changed or was disabled before execution");
+                }
+            }
         }
     }
 
