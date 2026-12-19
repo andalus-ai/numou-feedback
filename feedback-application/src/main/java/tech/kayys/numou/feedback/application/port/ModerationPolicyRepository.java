@@ -15,6 +15,11 @@ public interface ModerationPolicyRepository {
     /** Inserts version 1 or appends expectedVersion + 1 atomically; stale writes fail. */
     ModerationPolicy saveNextVersion(ModerationPolicy policy, int expectedVersion);
 
+    /** Returns immutable revisions newest-first, scoped to one tenant and policy. */
+    default List<ModerationPolicy> findHistory(TenantId tenantId, UUID policyId, int limit, int offset) {
+        return List.of();
+    }
+
     /**
      * Returns current enabled revisions whose declared scope can match the trusted target context.
      * Implementations must constrain by tenant and effective period in the database.

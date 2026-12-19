@@ -166,6 +166,23 @@ class PostgresModerationPolicyRepositoryTest {
                 ModerationTargetType.COMMENT, version, enabled, 9000, 95, 2, from, until);
     }
 
+    @Test
+    void policyRevisionHistoryIsTenantScopedNewestFirstAndBounded() {
+        TenantId tenant = TenantId.generate();
+        UUID id = UUID.randomUUID();
+        PostgresModerationPolicyRepository repository = new PostgresModerationPolicyRepository(dataSource);
+        repository.saveNextVersion(policy(tenant, id, 1, "First", true), 0);
+        repository.saveNextVersion(policy(tenant, id, 2, "Second", true), 1);
+        repository.saveNextVersion(policy(tenant, id, 3, "Third", false), 2);
+
+        var page = repository.findHistory(tenant, id, 2, 0);
+        assertEquals(2, page.size());
+        assertEquals(3, page.get(0).version());
+        assertEquals(2, page.get(1).version());
+        assertEquals(1, repository.findHistory(tenant, id, 1, 2).size());
+        assertTrue(repository.findHistory(TenantId.generate(), id, 10, 0).isEmpty());
+    }
+
     private static long revisionCount(TenantId tenant, UUID id) {
         try (Connection c = dataSource.getConnection();
              var s = c.prepareStatement("""
