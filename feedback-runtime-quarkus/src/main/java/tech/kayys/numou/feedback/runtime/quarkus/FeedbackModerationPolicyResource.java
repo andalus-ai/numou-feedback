@@ -65,7 +65,7 @@ public class FeedbackModerationPolicyResource {
     public Response get(@PathParam("policyId") String policyId) {
         UUID id = parseId(policyId);
         var result = authorized(() -> reads.handle(tenant(), actor(), id));
-        return noStore(result.map(Response::ok).orElseGet(Response::statusNotFound)).build();
+        return noStore(result.<Response.ResponseBuilder>map(Response::ok).orElseGet(() -> Response.status(Response.Status.NOT_FOUND))).build();
     }
 
     @GET
