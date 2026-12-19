@@ -234,14 +234,16 @@ class PostgresModerationDecisionRepositoryTest {
         assertEquals(evaluation, fromHistory.policyEvaluation());
         try (Connection c = dataSource.getConnection();
              var query = c.prepareStatement("""
-                     SELECT payload::text FROM feedback_outbox
+                     SELECT event_type, event_version, payload::text FROM feedback_outbox
                       WHERE tenant_id = ? AND event_id = ?
                      """)) {
             query.setObject(1, tenant.value());
             query.setObject(2, decision.decisionId());
             try (var row = query.executeQuery()) {
                 assertTrue(row.next());
-                String payload = row.getString(1);
+                assertEquals("feedback.moderation-decision-recorded.v2", row.getString(1));
+                assertEquals(2, row.getInt(2));
+                String payload = row.getString(3);
                 assertTrue(payload.contains(policyId.toString()));
                 assertTrue(payload.contains("AUTO_HIDE"));
                 assertTrue(payload.contains("policyVersion"));
