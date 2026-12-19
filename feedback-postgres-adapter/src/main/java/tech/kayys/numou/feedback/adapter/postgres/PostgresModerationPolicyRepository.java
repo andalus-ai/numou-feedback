@@ -137,7 +137,7 @@ public final class PostgresModerationPolicyRepository implements ModerationPolic
         Timestamp until = r.getTimestamp("effective_until");
         return new ModerationPolicy(
                 r.getObject("policy_id", UUID.class),
-                new TenantId(r.getObject("tenant_id", UUID.class)),
+                TenantId.of(r.getObject("tenant_id", UUID.class)),
                 r.getString("policy_name"), r.getString("group_id"), r.getString("content_type"),
                 ModerationTargetType.valueOf(r.getString("target_type")),
                 r.getInt("version"), r.getBoolean("enabled"),
