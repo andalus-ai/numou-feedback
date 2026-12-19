@@ -43,6 +43,7 @@ Do not introduce duplicate shared primitives when a compatible Foundation contra
 16. When a moderation decision follows a policy evaluation, persist the exact tenant-owned policy ID, immutable revision, disposition and bounded scores with the decision in the same transaction as target state, audit and outbox. Include policy provenance in idempotency fingerprints and privacy-safe events; never persist raw content or classifier explanations.
 17. Policy selection/evaluation inputs (tenant, group, content type, classifier scores and evaluation time) must come from trusted host context, persisted Feedback metadata and moderation infrastructure, never public client fields. Policy selection must be tenant-scoped, use the current immutable revision, enforce effective periods, and fail closed on equal-specificity ambiguity.
 18. Policy evaluation alone must not mutate moderation state or invoke remote Workflow. AUTO_HIDE, ESCALATE and MANUAL_REVIEW require explicit authorized orchestration; any Workflow side effect must be driven from a committed transactional outbox.
+19. Moderation policy administration APIs must derive tenant and administrator from trusted host context. Policy writes and policy reads/history require separate host authorization before persistence; updates require expected-version concurrency, revisions remain append-only, and revision history must be tenant-scoped, bounded and newest-first. Runtime defaults must deny policy management and reads.
 
 ## Quarkus 4 platform rules
 

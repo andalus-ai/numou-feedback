@@ -87,6 +87,36 @@ public final class PostgresModerationPolicyRepository implements ModerationPolic
     }
 
     @Override
+    public java.util.List<ModerationPolicy> findHistory(TenantId tenantId, UUID policyId, int limit, int offset) {
+        Objects.requireNonNull(tenantId, "tenantId cannot be null");
+        Objects.requireNonNull(policyId, "policyId cannot be null");
+        if (limit < 1 || limit > 101 || offset < 0 || offset > 100000)
+            throw new IllegalArgumentException("pagination is outside supported bounds");
+        String sql = """
+                SELECT policy_id, tenant_id, policy_name, group_id, content_type, target_type,
+                       version, enabled, auto_hide_confidence_basis_points, escalation_risk_threshold,
+                       required_approvals, effective_from, effective_until
+                  FROM feedback_moderation_policy_revisions
+                 WHERE tenant_id = ? AND policy_id = ?
+                 ORDER BY version DESC
+                 LIMIT ? OFFSET ?
+                """;
+        try (Connection c = dataSource.getConnection(); PreparedStatement s = c.prepareStatement(sql)) {
+            s.setObject(1, tenantId.value());
+            s.setObject(2, policyId);
+            s.setInt(3, limit);
+            s.setInt(4, offset);
+            try (ResultSet rows = s.executeQuery()) {
+                java.util.List<ModerationPolicy> result = new java.util.ArrayList<>();
+                while (rows.next()) result.add(map(rows));
+                return java.util.List.copyOf(result);
+            }
+        } catch (SQLException e) {
+            throw new FeedbackPersistenceException("Unable to list moderation policy revisions", e);
+        }
+    }
+
+    @Override
     public ModerationPolicy saveNextVersion(ModerationPolicy policy, int expectedVersion) {
         Objects.requireNonNull(policy, "policy cannot be null");
         if (expectedVersion < 0) throw new IllegalArgumentException("expectedVersion cannot be negative");
