@@ -42,7 +42,7 @@ public final class ExecuteModerationPolicyHandler {
         if (c.expectedResourceVersion() < 0) throw new IllegalArgumentException("expectedResourceVersion cannot be negative");
         if (!access.mayExecute(tenant, actor, c.feedbackId(), c.targetType(), target))
             throw new SecurityException("Actor is not permitted to execute moderation policy");
-        String fingerprint = fingerprint(c, actor, target, key);
+        String fingerprint = fingerprint(c, actor, target);
         var replay = executions.findResult(tenant, key, fingerprint);
         if (replay.isPresent()) return replay.get().asReplay();
 
@@ -64,7 +64,7 @@ public final class ExecuteModerationPolicyHandler {
         return executions.executeAtomically(execution, key, fingerprint);
     }
 
-    private static String fingerprint(ExecuteModerationPolicyCommand c, String actor, String target, String key) {
+    private static String fingerprint(ExecuteModerationPolicyCommand c, String actor, String target) {
         String[] fields = { c.feedbackId().toString(), c.targetType().name(), target, actor,
                 c.trustedGroupId() == null ? "" : c.trustedGroupId(),
                 c.trustedContentType() == null ? "" : c.trustedContentType(),
