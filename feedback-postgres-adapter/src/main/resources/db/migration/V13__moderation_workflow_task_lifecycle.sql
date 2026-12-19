@@ -5,7 +5,7 @@ CREATE TABLE feedback_moderation_workflow_tasks (
     source_event_id UUID NOT NULL,
     workflow_task_id UUID NOT NULL,
     status VARCHAR(16) NOT NULL,
-    workflow_version BIGINT NOT NULL DEFAULT 1,
+    workflow_version BIGINT NOT NULL DEFAULT 0,
     accepted_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (tenant_id, execution_id),
@@ -15,7 +15,7 @@ CREATE TABLE feedback_moderation_workflow_tasks (
         REFERENCES feedback_moderation_policy_executions (tenant_id, execution_id),
     CONSTRAINT feedback_moderation_workflow_task_status_ck
         CHECK (status IN ('CREATED', 'IN_PROGRESS', 'APPROVED', 'REJECTED', 'CANCELLED', 'FAILED')),
-    CONSTRAINT feedback_moderation_workflow_task_version_ck CHECK (workflow_version >= 1)
+    CONSTRAINT feedback_moderation_workflow_task_version_ck CHECK (workflow_version >= 0)
 );
 CREATE INDEX feedback_moderation_workflow_tasks_updated_idx
     ON feedback_moderation_workflow_tasks (tenant_id, updated_at DESC, execution_id);
