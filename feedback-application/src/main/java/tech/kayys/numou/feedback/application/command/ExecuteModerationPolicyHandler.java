@@ -6,7 +6,6 @@ import tech.kayys.numou.feedback.application.port.ModerationPolicyRepository;
 import tech.kayys.numou.feedback.domain.moderation.ModerationPolicyDisposition;
 import tech.kayys.numou.feedback.domain.moderation.ModerationPolicyExecution;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
@@ -50,8 +49,7 @@ public final class ExecuteModerationPolicyHandler {
                 c.trustedGroupId(), c.trustedContentType(), c.targetType(), c.riskScore(),
                 c.confidenceBasisPoints(), at));
         if (evaluated.evaluation().isEmpty()) {
-            return new ModerationPolicyExecutionResult(UUID.nameUUIDFromBytes(
-                    (tenant.value() + ":" + key).getBytes(StandardCharsets.UTF_8)),
+            return new ModerationPolicyExecutionResult(UUID.randomUUID(),
                     ModerationPolicyDisposition.NO_MATCH, c.expectedResourceVersion(), false);
         }
         var evaluation = evaluated.evaluation().orElseThrow();
