@@ -5,14 +5,12 @@ import tech.kayys.numou.feedback.application.port.ModerationPolicyExecutionRepos
 import tech.kayys.numou.feedback.domain.moderation.ModerationAction;
 import tech.kayys.numou.feedback.domain.moderation.ModerationPolicyDisposition;
 import tech.kayys.numou.feedback.domain.moderation.ModerationPolicyExecution;
-import tech.kayys.numou.feedback.domain.moderation.ModerationPolicyEvaluation;
 import tech.kayys.numou.feedback.domain.moderation.ModerationReasonCode;
 import tech.kayys.numou.feedback.domain.moderation.ModerationTargetType;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
 
 import javax.sql.DataSource;
 import java.sql.*;
-import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
