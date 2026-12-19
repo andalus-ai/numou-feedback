@@ -104,8 +104,9 @@ class ExecuteModerationPolicyHandlerTest {
     }
 
     private static ExecuteModerationPolicyCommand command(TenantId tenant) {
+        FeedbackId feedbackId = FeedbackId.generate();
         return new ExecuteModerationPolicyCommand(tenant, "trusted-moderation-service",
-                FeedbackId.generate(), ModerationTargetType.FEEDBACK, "replace-feedback-id",
+                feedbackId, ModerationTargetType.FEEDBACK, feedbackId.toString(),
                 null, null, 20, 9900, 0, "execution-key", NOW);
     }
 
