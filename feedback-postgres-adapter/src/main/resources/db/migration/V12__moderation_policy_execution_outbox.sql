@@ -21,7 +21,10 @@ CREATE TABLE feedback_moderation_policy_executions (
     CONSTRAINT feedback_policy_execution_score_ck CHECK (risk_score BETWEEN 0 AND 100 AND confidence_basis_points BETWEEN 0 AND 10000),
     CONSTRAINT feedback_policy_execution_approvals_ck CHECK (required_approvals BETWEEN 1 AND 5),
     CONSTRAINT feedback_policy_execution_version_ck CHECK (
-        expected_resource_version >= 0 AND resulting_resource_version IN (expected_resource_version, expected_resource_version + 1)),
+        expected_resource_version >= 0 AND (
+            (disposition = 'AUTO_HIDE' AND resulting_resource_version = expected_resource_version + 1)
+            OR (disposition IN ('ESCALATE', 'MANUAL_REVIEW') AND resulting_resource_version = expected_resource_version)
+        )),
     CONSTRAINT feedback_policy_execution_tenant_id_uq UNIQUE (tenant_id, execution_id),
     CONSTRAINT feedback_policy_execution_feedback_fk FOREIGN KEY (tenant_id, feedback_id)
         REFERENCES feedback_items (tenant_id, id),
@@ -42,6 +45,13 @@ CREATE TABLE feedback_moderation_policy_execution_idempotency (
     execution_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (tenant_id, idempotency_key),
+    CONSTRAINT feedback_policy_execution_idempotency_key_ck CHECK (length(trim(idempotency_key)) BETWEEN 1 AND 200),
+    CONSTRAINT feedback_policy_execution_idempotency_fingerprint_ck CHECK (request_fingerprint ~ '^[0-9a-f]{64}
+        FOREIGN KEY (tenant_id, execution_id)
+        REFERENCES feedback_moderation_policy_executions (tenant_id, execution_id)
+        DEFERRABLE INITIALLY DEFERRED
+);
+),
     CONSTRAINT feedback_policy_execution_idempotency_fk
         FOREIGN KEY (tenant_id, execution_id)
         REFERENCES feedback_moderation_policy_executions (tenant_id, execution_id)
