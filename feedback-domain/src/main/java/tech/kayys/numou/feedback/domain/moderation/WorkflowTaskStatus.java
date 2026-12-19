@@ -9,7 +9,8 @@ public enum WorkflowTaskStatus {
     }
 
     public boolean canTransitionTo(WorkflowTaskStatus next) {
-        if (next == null || this == next || terminal()) return false;
+        if (next == null || terminal()) return false;
+        if (this == next) return this == CREATED;
         return switch (this) {
             case CREATED -> next == IN_PROGRESS || next.terminal();
             case IN_PROGRESS -> next.terminal();
