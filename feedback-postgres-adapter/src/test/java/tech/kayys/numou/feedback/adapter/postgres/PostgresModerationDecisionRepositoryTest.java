@@ -371,6 +371,88 @@ class PostgresModerationDecisionRepositoryTest {
         }
     }
 
+    @Test
+    void policyExecutionRejectsStalePolicyRevisionInsideTransaction() {
+        TenantId tenant = TenantId.generate();
+        Feedback feedback = createFeedback(tenant, "policy-execution-stale-policy");
+        Instant now = Instant.parse("2026-12-20T03:00:00Z");
+        UUID policyId = UUID.randomUUID();
+        ModerationPolicy first = new ModerationPolicy(policyId, tenant, "Revision one",
+                null, null, ModerationTargetType.FEEDBACK, 1, true, 8500, 95, 1,
+                now.minusSeconds(60), null);
+        ModerationPolicy second = new ModerationPolicy(policyId, tenant, "Revision two",
+                null, null, ModerationTargetType.FEEDBACK, 2, true, 8500, 95, 1,
+                now.minusSeconds(60), null);
+        PostgresModerationPolicyRepository policies = new PostgresModerationPolicyRepository(dataSource);
+        policies.saveNextVersion(first, 0);
+        ModerationPolicyEvaluation oldEvaluation = first.evaluate(null, null,
+                ModerationTargetType.FEEDBACK, 10, 9900, now);
+        policies.saveNextVersion(second, 1);
+        ModerationPolicyExecution execution = new ModerationPolicyExecution(UUID.randomUUID(), tenant,
+                feedback.id(), ModerationTargetType.FEEDBACK, feedback.id().toString(),
+                "trusted-engine", oldEvaluation, 1, 0, now);
+        PostgresModerationPolicyExecutionRepository repository =
+                new PostgresModerationPolicyExecutionRepository(dataSource);
+        assertThrows(IllegalStateException.class,
+                () -> repository.executeAtomically(execution, "stale-policy-execution", "d".repeat(64)));
+        assertEquals(0, count("feedback_moderation_policy_executions", tenant));
+        assertEquals(0, count("feedback_moderation_policy_execution_idempotency", tenant));
+        try (Connection c = dataSource.getConnection();
+             var s = c.prepareStatement("SELECT moderation_hidden, moderation_version FROM feedback_items WHERE tenant_id = ? AND id = ?")) {
+            s.setObject(1, tenant.value());
+            s.setObject(2, feedback.id().value());
+            try (var row = s.executeQuery()) {
+                assertTrue(row.next());
+                assertFalse(row.getBoolean(1));
+                assertEquals(0, row.getLong(2));
+            }
+        }
+    }
+
+    @Test
+    void policyExecutionRollsBackTargetAuditIdempotencyAndOutboxOnDeliveryRecordFailure() throws Exception {
+        TenantId tenant = TenantId.generate();
+        Feedback feedback = createFeedback(tenant, "policy-execution-outbox-rollback");
+        Instant now = Instant.parse("2026-12-20T04:00:00Z");
+        ModerationPolicy policy = new ModerationPolicy(UUID.randomUUID(), tenant, "Rollback policy",
+                null, null, ModerationTargetType.FEEDBACK, 1, true, 8500, 95, 1,
+                now.minusSeconds(60), null);
+        new PostgresModerationPolicyRepository(dataSource).saveNextVersion(policy, 0);
+        ModerationPolicyEvaluation evaluation = policy.evaluate(null, null,
+                ModerationTargetType.FEEDBACK, 10, 9900, now);
+        ModerationPolicyExecution execution = new ModerationPolicyExecution(UUID.randomUUID(), tenant,
+                feedback.id(), ModerationTargetType.FEEDBACK, feedback.id().toString(),
+                "trusted-engine", evaluation, 1, 0, now);
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("CREATE OR REPLACE FUNCTION reject_policy_outbox_test() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'forced policy outbox failure'; END; $");
+            s.execute("CREATE TRIGGER reject_policy_outbox_test_trigger BEFORE INSERT ON feedback_outbox FOR EACH ROW EXECUTE FUNCTION reject_policy_outbox_test()");
+        }
+        try {
+            PostgresModerationPolicyExecutionRepository repository =
+                    new PostgresModerationPolicyExecutionRepository(dataSource);
+            assertThrows(RuntimeException.class,
+                    () -> repository.executeAtomically(execution, "policy-rollback-key", "e".repeat(64)));
+        } finally {
+            try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+                s.execute("DROP TRIGGER IF EXISTS reject_policy_outbox_test_trigger ON feedback_outbox");
+                s.execute("DROP FUNCTION IF EXISTS reject_policy_outbox_test()");
+            }
+        }
+        assertEquals(0, count("feedback_moderation_policy_executions", tenant));
+        assertEquals(0, count("feedback_moderation_policy_execution_idempotency", tenant));
+        assertEquals(0, count("feedback_moderation_decisions", tenant));
+        try (Connection c = dataSource.getConnection();
+             var s = c.prepareStatement("SELECT moderation_hidden, moderation_version FROM feedback_items WHERE tenant_id = ? AND id = ?")) {
+            s.setObject(1, tenant.value());
+            s.setObject(2, feedback.id().value());
+            try (var row = s.executeQuery()) {
+                assertTrue(row.next());
+                assertFalse(row.getBoolean(1));
+                assertEquals(0, row.getLong(2));
+            }
+        }
+    }
+
     private static Feedback createFeedback(TenantId tenant, String key) {
         Feedback feedback = Feedback.submit(FeedbackId.generate(), tenant,
                 new FeedbackActor("user", UUID.randomUUID().toString()), FeedbackKind.BUG,
