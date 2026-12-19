@@ -300,6 +300,9 @@ class PostgresModerationDecisionRepositoryTest {
                 assertTrue(row.next());
                 assertEquals("feedback.moderation-decision-recorded.v2", row.getString(1));
                 assertTrue(row.getString(2).contains("AUTO_HIDE"));
+                assertTrue(row.getString(2).contains("reasonCode"));
+                assertTrue(row.getString(2).contains("resourceVersion"));
+                assertTrue(row.getString(2).contains("policyRiskScore"));
                 assertFalse(row.getString(2).contains("Feedback body"));
             }
         }
