@@ -4,6 +4,7 @@ import tech.kayys.numou.feedback.application.port.ModerationAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationDecisionRepository;
 import tech.kayys.numou.feedback.domain.FeedbackActor;
 import tech.kayys.numou.feedback.domain.moderation.ModerationDecision;
+import tech.kayys.numou.feedback.domain.moderation.ModerationPolicyEvaluation;
 import tech.kayys.numou.foundation.domain.tenant.TenantId;
 
 import java.nio.charset.StandardCharsets;
@@ -37,9 +38,8 @@ public final class RecordModerationDecisionHandler {
         Objects.requireNonNull(command.decidedAt(), "decidedAt is required");
         String key = require(command.idempotencyKey(), "idempotencyKey");
         if (key.length() > 200) throw new IllegalArgumentException("idempotencyKey exceeds 200 characters");
-        if (command.expectedResourceVersion() < 0) {
+        if (command.expectedResourceVersion() < 0)
             throw new IllegalArgumentException("expectedResourceVersion cannot be negative");
-        }
 
         if (!accessPolicy.mayModerate(tenantId, moderatorId, command.feedbackId(),
                 command.targetType(), targetId, command.action())) {
@@ -51,39 +51,30 @@ public final class RecordModerationDecisionHandler {
         if (previous.isPresent()) return previous.get().asReplay();
 
         ModerationDecision decision = ModerationDecision.record(
-                tenantId,
-                command.feedbackId(),
-                command.targetType(),
-                targetId,
-                command.action(),
-                command.reasonCode(),
-                new FeedbackActor("staff", moderatorId),
-                command.decidedAt(),
-                command.expectedResourceVersion(),\n                command.policyEvaluation());
+                tenantId, command.feedbackId(), command.targetType(), targetId,
+                command.action(), command.reasonCode(), new FeedbackActor("staff", moderatorId),
+                command.decidedAt(), command.expectedResourceVersion(), command.policyEvaluation());
         return repository.recordAtomically(decision, key, fingerprint);
     }
 
     private static String fingerprint(RecordModerationDecisionCommand command,
-                                       String moderatorId, String targetId) {
+                                      String moderatorId, String targetId) {
+        ModerationPolicyEvaluation evaluation = command.policyEvaluation();
         String[] fields = {
-                command.feedbackId().toString(),
-                command.targetType().name(),
-                targetId,
-                command.action().name(),
-                command.reasonCode().name(),
-                moderatorId,
-                Long.toString(command.expectedResourceVersion()),\n                command.policyEvaluation() == null ? \"\" : command.policyEvaluation().policyId().toString(),\n                command.policyEvaluation() == null ? \"\" : Integer.toString(command.policyEvaluation().policyVersion()),\n                command.policyEvaluation() == null ? \"\" : command.policyEvaluation().disposition().name(),\n                command.policyEvaluation() == null ? \"\" : Integer.toString(command.policyEvaluation().riskScore()),\n                command.policyEvaluation() == null ? \"\" : Integer.toString(command.policyEvaluation().confidenceBasisPoints())
+                command.feedbackId().toString(), command.targetType().name(), targetId,
+                command.action().name(), command.reasonCode().name(), moderatorId,
+                Long.toString(command.expectedResourceVersion()),
+                evaluation == null ? "" : evaluation.policyId().toString(),
+                evaluation == null ? "" : Integer.toString(evaluation.policyVersion()),
+                evaluation == null ? "" : evaluation.disposition().name(),
+                evaluation == null ? "" : Integer.toString(evaluation.riskScore()),
+                evaluation == null ? "" : Integer.toString(evaluation.confidenceBasisPoints())
         };
-        // Length-prefix each field so delimiter characters inside IDs cannot create
-        // ambiguous fingerprints. Server-generated decidedAt is intentionally excluded.
         StringBuilder canonicalBuilder = new StringBuilder();
-        for (String field : fields) {
-            canonicalBuilder.append(field.length()).append(':').append(field);
-        }
-        String canonical = canonicalBuilder.toString();
+        for (String field : fields) canonicalBuilder.append(field.length()).append(':').append(field);
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(canonical.getBytes(StandardCharsets.UTF_8)));
+                    .digest(canonicalBuilder.toString().getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
