@@ -10,7 +10,7 @@ The Workflow adapter must authenticate/signature-verify callbacks and construct 
 
 ## Ordering and state machine
 
-Workflow versions are monotonically increasing per task. Older or duplicate versions are recorded as stale/idempotent and cannot roll state backwards. Valid transitions are CREATED to IN_PROGRESS or a terminal state, then IN_PROGRESS to a terminal state. Terminal states cannot reopen. Reuse of a callback event ID with a different fingerprint is rejected.
+Task correlation starts at Workflow version 0 in CREATED state. Workflow versions are monotonically increasing per task; the first authenticated CREATED callback may advance the version without changing the state. Older or duplicate versions are recorded as stale/idempotent and cannot roll state backwards. Valid transitions are CREATED to IN_PROGRESS or a terminal state, then IN_PROGRESS to a terminal state. Terminal states cannot reopen. Reuse of a callback event ID with a different fingerprint is rejected.
 
 ## Transactional synchronization
 
