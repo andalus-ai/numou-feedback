@@ -59,7 +59,7 @@ public final class RecordModerationDecisionHandler {
                 command.reasonCode(),
                 new FeedbackActor("staff", moderatorId),
                 command.decidedAt(),
-                command.expectedResourceVersion());
+                command.expectedResourceVersion(),\n                command.policyEvaluation());
         return repository.recordAtomically(decision, key, fingerprint);
     }
 
@@ -72,7 +72,7 @@ public final class RecordModerationDecisionHandler {
                 command.action().name(),
                 command.reasonCode().name(),
                 moderatorId,
-                Long.toString(command.expectedResourceVersion())
+                Long.toString(command.expectedResourceVersion()),\n                command.policyEvaluation() == null ? \"\" : command.policyEvaluation().policyId().toString(),\n                command.policyEvaluation() == null ? \"\" : Integer.toString(command.policyEvaluation().policyVersion()),\n                command.policyEvaluation() == null ? \"\" : command.policyEvaluation().disposition().name(),\n                command.policyEvaluation() == null ? \"\" : Integer.toString(command.policyEvaluation().riskScore()),\n                command.policyEvaluation() == null ? \"\" : Integer.toString(command.policyEvaluation().confidenceBasisPoints())
         };
         // Length-prefix each field so delimiter characters inside IDs cannot create
         // ambiguous fingerprints. Server-generated decidedAt is intentionally excluded.
