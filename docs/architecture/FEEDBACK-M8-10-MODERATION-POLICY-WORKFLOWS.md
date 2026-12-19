@@ -14,7 +14,7 @@ Evaluation is deterministic:
 3. Otherwise confidence at or above the auto-hide threshold returns AUTO_HIDE.
 4. Remaining matches return MANUAL_REVIEW.
 
-Scores use integer ranges (risk 0–100, confidence 0–10000 basis points) to avoid floating-point threshold drift. Policy version is included in every evaluation result. Hosts should calibrate thresholds and may disable automatic hiding by setting the confidence threshold to 10000.
+Scores use integer ranges (risk 0–100, confidence 0–10000 basis points) to avoid floating-point threshold drift. Policy version is included in every evaluation result. Hosts should calibrate thresholds carefully; a threshold of 10000 limits automatic hiding to the maximum confidence score.
 
 ## Policy administration
 
