@@ -108,14 +108,13 @@ public final class PostgresModerationWorkflowTaskRepository implements Moderatio
                 insertCallback(c, tenantId.value(), callbackEventId, workflowTaskId,
                         workflowVersion, status, requestFingerprint, outcome, occurredAt);
 
-                WorkflowTaskStatus resultingStatus = current.status;
-                long resultingVersion = current.version;
+                // Result describes the callback version/status; Outcome tells whether it advanced the projection.
+                WorkflowTaskStatus resultingStatus = status;
+                long resultingVersion = workflowVersion;
                 if (!stale) {
                     updateTask(c, tenantId.value(), workflowTaskId, current.version, workflowVersion, status, occurredAt);
                     insertStatusOutbox(c, tenantId.value(), current.executionId, callbackEventId,
                             workflowTaskId, workflowVersion, status, occurredAt);
-                    resultingStatus = status;
-                    resultingVersion = workflowVersion;
                 }
                 c.commit();
                 return new ModerationWorkflowTaskSyncResult(workflowTaskId, resultingStatus,
