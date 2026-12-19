@@ -30,7 +30,7 @@ V10 introduces a tenant-scoped policy pointer and append-only revision table. A 
 
 ## Limitations
 
-This milestone adds domain/application contracts and migration only. A production PostgreSQL repository, REST administration API, workflow outbox dispatcher and full host wiring remain follow-up work. Policy evaluation does not itself execute a moderation decision; callers must apply the result through separately authorized moderation flows. Review target execution remains blocked pending an explicit Feedback-to-review ownership contract. Tests and migration execution have not been run in this environment.
+M8.10 established the domain/application contracts and migration. M8.11 now supplies the PostgreSQL repository; the REST administration API, workflow outbox dispatcher, policy-to-decision provenance transaction and full host wiring remain follow-up work. Policy evaluation does not itself execute a moderation decision; callers must apply the result through separately authorized moderation flows. Review target execution remains blocked pending an explicit Feedback-to-review ownership contract. Tests and migration execution have not been run in this environment.
 
 
 ## M8.11 PostgreSQL persistence
