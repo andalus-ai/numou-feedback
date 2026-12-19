@@ -36,7 +36,7 @@ public final class PostgresModerationWorkflowTaskRepository implements Moderatio
                         INSERT INTO feedback_moderation_workflow_tasks
                             (tenant_id, execution_id, source_event_id, workflow_task_id, status,
                              workflow_version, accepted_at, updated_at)
-                        VALUES (?, ?, ?, ?, 'CREATED', 1, ?, ?)
+                        VALUES (?, ?, ?, ?, 'CREATED', 0, ?, ?)
                         ON CONFLICT (tenant_id, execution_id) DO NOTHING
                         """)) {
                     s.setObject(1, tenantId.value());
