@@ -260,23 +260,42 @@ public final class PostgresModerationPolicyExecutionRepository implements Modera
             case MANUAL_REVIEW -> "feedback.moderation-review-requested.v1";
             case NO_MATCH -> throw new IllegalArgumentException("NO_MATCH cannot be persisted");
         };
-        String payload = "{"
-                + "\"executionId\":" + quote(e.executionId().toString()) + ","
-                + "\"feedbackId\":" + quote(e.feedbackId().toString()) + ","
-                + "\"targetType\":" + quote(e.targetType().name()) + ","
-                + "\"targetId\":" + quote(e.targetId()) + ","
-                + "\"policyId\":" + quote(e.evaluation().policyId().toString()) + ","
-                + "\"policyVersion\":" + e.evaluation().policyVersion() + ","
-                + "\"disposition\":" + quote(disposition.name()) + ","
-                + "\"riskScore\":" + e.evaluation().riskScore() + ","
-                + "\"confidenceBasisPoints\":" + e.evaluation().confidenceBasisPoints() + ","
-                + "\"requiredApprovals\":" + e.requiredApprovals() + ","
-                + "\"expectedResourceVersion\":" + e.expectedResourceVersion() + ","
-                + "\"resultingResourceVersion\":" + resultingVersion
-                + (disposition == ModerationPolicyDisposition.AUTO_HIDE
-                    ? ",\"decisionId\":" + quote(e.executionId().toString()) + ",\"action\":\"HIDE_CONTENT\""
-                    : "")
-                + "}";
+        String payload;
+        if (disposition == ModerationPolicyDisposition.AUTO_HIDE) {
+            // Preserve the established v2 decision event contract consumed by existing integrations.
+            payload = "{"
+                    + "\"executionId\":" + quote(e.executionId().toString()) + ","
+                    + "\"decisionId\":" + quote(e.executionId().toString()) + ","
+                    + "\"feedbackId\":" + quote(e.feedbackId().toString()) + ","
+                    + "\"targetType\":" + quote(e.targetType().name()) + ","
+                    + "\"targetId\":" + quote(e.targetId()) + ","
+                    + "\"action\":" + quote(ModerationAction.HIDE_CONTENT.name()) + ","
+                    + "\"reasonCode\":" + quote(ModerationReasonCode.OTHER_POLICY_VIOLATION.name()) + ","
+                    + "\"resourceVersion\":" + resultingVersion + ","
+                    + "\"expectedResourceVersion\":" + e.expectedResourceVersion() + ","
+                    + "\"policyId\":" + quote(e.evaluation().policyId().toString()) + ","
+                    + "\"policyVersion\":" + e.evaluation().policyVersion() + ","
+                    + "\"policyDisposition\":" + quote(disposition.name()) + ","
+                    + "\"policyRiskScore\":" + e.evaluation().riskScore() + ","
+                    + "\"policyConfidenceBasisPoints\":" + e.evaluation().confidenceBasisPoints() + ","
+                    + "\"requiredApprovals\":" + e.requiredApprovals()
+                    + "}";
+        } else {
+            payload = "{"
+                    + "\"executionId\":" + quote(e.executionId().toString()) + ","
+                    + "\"feedbackId\":" + quote(e.feedbackId().toString()) + ","
+                    + "\"targetType\":" + quote(e.targetType().name()) + ","
+                    + "\"targetId\":" + quote(e.targetId()) + ","
+                    + "\"policyId\":" + quote(e.evaluation().policyId().toString()) + ","
+                    + "\"policyVersion\":" + e.evaluation().policyVersion() + ","
+                    + "\"disposition\":" + quote(disposition.name()) + ","
+                    + "\"riskScore\":" + e.evaluation().riskScore() + ","
+                    + "\"confidenceBasisPoints\":" + e.evaluation().confidenceBasisPoints() + ","
+                    + "\"requiredApprovals\":" + e.requiredApprovals() + ","
+                    + "\"expectedResourceVersion\":" + e.expectedResourceVersion() + ","
+                    + "\"resultingResourceVersion\":" + resultingVersion
+                    + "}";
+        }
         try (PreparedStatement s = c.prepareStatement("""
                 INSERT INTO feedback_outbox
                     (event_id, tenant_id, aggregate_id, event_type, event_version, payload, occurred_at)
