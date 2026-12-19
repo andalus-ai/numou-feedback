@@ -208,6 +208,48 @@ class PostgresModerationDecisionRepositoryTest {
         assertEquals(1, repository.findHistory(tenant, feedback.id(), 1, 1).size());
     }
 
+
+    @Test
+    void policyEvaluationProvenanceCommitsWithDecisionHistoryAndOutbox() throws Exception {
+        TenantId tenant = TenantId.generate();
+        Feedback feedback = createFeedback(tenant, "policy-provenance-feedback");
+        UUID policyId = UUID.randomUUID();
+        ModerationPolicy policy = new ModerationPolicy(policyId, tenant, "Community comments",
+                "community", "comment", ModerationTargetType.FEEDBACK, 1, true,
+                8500, 95, 2, Instant.parse("2026-12-18T00:00:00Z"), null);
+        new PostgresModerationPolicyRepository(dataSource).saveNextVersion(policy, 0);
+        ModerationPolicyEvaluation evaluation = policy.evaluate("community", "comment",
+                ModerationTargetType.FEEDBACK, 20, 9900, Instant.parse("2026-12-19T00:00:00Z"));
+        assertEquals(ModerationPolicyDisposition.AUTO_HIDE, evaluation.disposition());
+
+        ModerationDecision decision = ModerationDecision.record(tenant, feedback.id(),
+                ModerationTargetType.FEEDBACK, feedback.id().toString(),
+                ModerationAction.HIDE_CONTENT, ModerationReasonCode.SPAM,
+                new FeedbackActor("staff", "policy-moderator"),
+                Instant.parse("2026-12-19T01:00:00Z"), 0, evaluation);
+        PostgresModerationDecisionRepository repository = new PostgresModerationDecisionRepository(dataSource);
+        repository.recordAtomically(decision, "policy-provenance-key", "f".repeat(64));
+
+        ModerationDecision fromHistory = repository.findHistory(tenant, feedback.id(), 10, 0).get(0);
+        assertEquals(evaluation, fromHistory.policyEvaluation());
+        try (Connection c = dataSource.getConnection();
+             var query = c.prepareStatement("""
+                     SELECT payload::text FROM feedback_outbox
+                      WHERE tenant_id = ? AND event_id = ?
+                     """)) {
+            query.setObject(1, tenant.value());
+            query.setObject(2, decision.decisionId());
+            try (var row = query.executeQuery()) {
+                assertTrue(row.next());
+                String payload = row.getString(1);
+                assertTrue(payload.contains(policyId.toString()));
+                assertTrue(payload.contains("AUTO_HIDE"));
+                assertTrue(payload.contains("policyVersion"));
+                assertFalse(payload.contains("Feedback body"));
+            }
+        }
+    }
+
     private static Feedback createFeedback(TenantId tenant, String key) {
         Feedback feedback = Feedback.submit(FeedbackId.generate(), tenant,
                 new FeedbackActor("user", UUID.randomUUID().toString()), FeedbackKind.BUG,
