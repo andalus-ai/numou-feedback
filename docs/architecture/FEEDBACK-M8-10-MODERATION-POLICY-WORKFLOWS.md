@@ -31,3 +31,10 @@ V10 introduces a tenant-scoped policy pointer and append-only revision table. A 
 ## Limitations
 
 This milestone adds domain/application contracts and migration only. A production PostgreSQL repository, REST administration API, workflow outbox dispatcher and full host wiring remain follow-up work. Policy evaluation does not itself execute a moderation decision; callers must apply the result through separately authorized moderation flows. Review target execution remains blocked pending an explicit Feedback-to-review ownership contract. Tests and migration execution have not been run in this environment.
+
+
+## M8.11 PostgreSQL persistence
+
+`PostgresModerationPolicyRepository` implements tenant-scoped current-revision lookup and append-only revision writes. New policies create a pointer and first revision in one transaction; updates advance the pointer with an expected-version predicate and append the next revision in the same transaction. The deferred composite foreign key in V10 ensures the pointer references a revision at commit. A stale writer cannot advance the pointer, and failed revision inserts roll back the pointer change.
+
+The Testcontainers suite applies the complete ordered migration chain and verifies tenant isolation, revision advancement, immutable history and stale-writer rollback. These tests are authored but have not yet been executed in this environment.
