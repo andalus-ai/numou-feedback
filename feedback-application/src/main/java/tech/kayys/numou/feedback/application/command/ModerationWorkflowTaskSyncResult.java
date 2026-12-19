@@ -4,6 +4,7 @@ import tech.kayys.numou.feedback.domain.moderation.WorkflowTaskStatus;
 import java.util.Objects;
 import java.util.UUID;
 
+/** Status/version describe the callback; outcome indicates whether it advanced the stored projection. */
 public record ModerationWorkflowTaskSyncResult(
         UUID workflowTaskId, WorkflowTaskStatus status, long workflowVersion, Outcome outcome) {
     public enum Outcome { APPLIED, REPLAYED, STALE }
