@@ -1,0 +1,33 @@
+# M8.10 — Moderation policy and workflow integration
+
+## Ownership
+
+Feedback owns moderation policy configuration, versioned evaluation rules, moderation decisions and privacy-safe escalation facts. Identity/Security remains host-owned and authorizes policy administration and moderation actions. Numou Workflow owns task orchestration, approval assignment, deadlines and retries. Notification owns delivery channels. Feedback does not embed a workflow engine or notification transport.
+
+## Policy scope and evaluation
+
+A policy is tenant-owned and may optionally narrow by group and content type. Target type is explicit. Each immutable revision includes an effective interval, enabled state, auto-hide confidence threshold, escalation risk threshold and required approval count.
+
+Evaluation is deterministic:
+1. Disabled, out-of-window or nonmatching scope returns NO_MATCH.
+2. Risk at or above the escalation threshold returns ESCALATE.
+3. Otherwise confidence at or above the auto-hide threshold returns AUTO_HIDE.
+4. Remaining matches return MANUAL_REVIEW.
+
+Scores use integer ranges (risk 0–100, confidence 0–10000 basis points) to avoid floating-point threshold drift. Policy version is included in every evaluation result. Hosts should calibrate thresholds and may disable automatic hiding by setting the confidence threshold to 10000.
+
+## Policy administration
+
+SaveModerationPolicyHandler checks that policy tenant equals trusted tenant context, authorizes through ModerationPolicyAccessPolicy before repository access, checks the expected current version, and requires the proposed revision to be exactly expectedVersion + 1. Repository implementations must perform pointer update and append-only revision insert atomically.
+
+## Workflow integration
+
+ModerationWorkflowPort is an outbound escalation contract. It carries tenant, Feedback/target identifiers, policy revision and approval count, but no submitted content, survey answers, attachment data, bearer tokens or actor PII. Implementations must enqueue idempotently using the correlation key and publish through host Workflow/Notification capabilities. This milestone does not ship a duplicate workflow engine or notification provider.
+
+## Persistence
+
+V10 introduces a tenant-scoped policy pointer and append-only revision table. A deferred composite foreign key allows pointer and first revision to be created in one transaction while ensuring the pointer references a real revision at commit. Revision UPDATE/DELETE statements are suppressed at the database boundary.
+
+## Limitations
+
+This milestone adds domain/application contracts and migration only. A production PostgreSQL repository, REST administration API, workflow outbox dispatcher and full host wiring remain follow-up work. Policy evaluation does not itself execute a moderation decision; callers must apply the result through separately authorized moderation flows. Review target execution remains blocked pending an explicit Feedback-to-review ownership contract. Tests and migration execution have not been run in this environment.
