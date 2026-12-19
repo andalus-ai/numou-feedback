@@ -312,7 +312,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
         String sql = """
                 SELECT decision_id, tenant_id, feedback_id, target_type, target_id,
                        action, reason_code, moderator_type, moderator_id,
-                       decided_at, expected_resource_version
+                       decided_at, expected_resource_version, policy_id, policy_version,
+                       policy_disposition, policy_risk_score, policy_confidence_basis_points
                   FROM feedback_moderation_decisions
                  WHERE tenant_id = ? AND feedback_id = ?
                  ORDER BY decided_at DESC, decision_id DESC
