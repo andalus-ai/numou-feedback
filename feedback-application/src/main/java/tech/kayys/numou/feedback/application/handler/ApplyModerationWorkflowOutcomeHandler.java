@@ -3,8 +3,10 @@ package tech.kayys.numou.feedback.application.handler;
 import tech.kayys.numou.feedback.application.command.ApplyModerationWorkflowOutcomeResult;
 import tech.kayys.numou.feedback.application.command.RecordModerationDecisionCommand;
 import tech.kayys.numou.feedback.application.command.SynchronizeModerationWorkflowTaskCommand;
+import tech.kayys.numou.feedback.application.command.ModerationWorkflowTaskSyncResult;
 import tech.kayys.numou.feedback.application.port.ModerationWorkflowOutcomeDecisionPolicy;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Orchestrates terminal Workflow outcomes through the existing authorized moderation decision use
@@ -29,17 +31,20 @@ public final class ApplyModerationWorkflowOutcomeHandler {
     public ApplyModerationWorkflowOutcomeResult handle(SynchronizeModerationWorkflowTaskCommand callback) {
         Objects.requireNonNull(callback, "callback cannot be null");
         var synchronizedTask = lifecycle.handle(callback);
-        if (synchronizedTask.outcome() == tech.kayys.numou.feedback.application.command.ModerationWorkflowTaskSyncResult.Outcome.STALE
-                || !synchronizedTask.status().terminal()) {
-            return new ApplyModerationWorkflowOutcomeResult(synchronizedTask, java.util.Optional.empty(),
+        if (synchronizedTask.outcome() == ModerationWorkflowTaskSyncResult.Outcome.STALE) {
+            return new ApplyModerationWorkflowOutcomeResult(synchronizedTask, Optional.empty(),
                     ApplyModerationWorkflowOutcomeResult.Outcome.STALE);
+        }
+        if (!synchronizedTask.status().terminal()) {
+            return new ApplyModerationWorkflowOutcomeResult(synchronizedTask, Optional.empty(),
+                    ApplyModerationWorkflowOutcomeResult.Outcome.LIFECYCLE_ONLY);
         }
 
         // Resolve again for REPLAYED callbacks: this repairs a crash after lifecycle commit but
         // before the moderation decision transaction. Decision idempotency prevents double apply.
-        var proposed = outcomePolicy.resolveDecision(callback);
+        Optional<RecordModerationDecisionCommand> proposed = outcomePolicy.resolveDecision(callback);
         if (proposed.isEmpty()) {
-            return new ApplyModerationWorkflowOutcomeResult(synchronizedTask, java.util.Optional.empty(),
+            return new ApplyModerationWorkflowOutcomeResult(synchronizedTask, Optional.empty(),
                     ApplyModerationWorkflowOutcomeResult.Outcome.NO_DECISION);
         }
         RecordModerationDecisionCommand decision = proposed.orElseThrow();
@@ -55,8 +60,7 @@ public final class ApplyModerationWorkflowOutcomeHandler {
         }
 
         var recorded = decisions.handle(decision);
-        return new ApplyModerationWorkflowOutcomeResult(synchronizedTask,
-                java.util.Optional.of(recorded),
+        return new ApplyModerationWorkflowOutcomeResult(synchronizedTask, Optional.of(recorded),
                 recorded.replayed() ? ApplyModerationWorkflowOutcomeResult.Outcome.REPLAYED
                         : ApplyModerationWorkflowOutcomeResult.Outcome.APPLIED);
     }
