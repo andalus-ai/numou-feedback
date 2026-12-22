@@ -1,0 +1,63 @@
+package tech.kayys.numou.feedback.application.handler;
+
+import tech.kayys.numou.feedback.application.command.ApplyModerationWorkflowOutcomeResult;
+import tech.kayys.numou.feedback.application.command.RecordModerationDecisionCommand;
+import tech.kayys.numou.feedback.application.command.SynchronizeModerationWorkflowTaskCommand;
+import tech.kayys.numou.feedback.application.port.ModerationWorkflowOutcomeDecisionPolicy;
+import java.util.Objects;
+
+/**
+ * Orchestrates terminal Workflow outcomes through the existing authorized moderation decision use
+ * case. Lifecycle synchronization commits first; if the process fails afterwards, replaying the
+ * same callback safely retries the decision using the callback-scoped idempotency key.
+ */
+public final class ApplyModerationWorkflowOutcomeHandler {
+    private static final String IDEMPOTENCY_PREFIX = "workflow-outcome:";
+    private final SynchronizeModerationWorkflowTaskHandler lifecycle;
+    private final ModerationWorkflowOutcomeDecisionPolicy outcomePolicy;
+    private final RecordModerationDecisionHandler decisions;
+
+    public ApplyModerationWorkflowOutcomeHandler(
+            SynchronizeModerationWorkflowTaskHandler lifecycle,
+            ModerationWorkflowOutcomeDecisionPolicy outcomePolicy,
+            RecordModerationDecisionHandler decisions) {
+        this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle cannot be null");
+        this.outcomePolicy = Objects.requireNonNull(outcomePolicy, "outcomePolicy cannot be null");
+        this.decisions = Objects.requireNonNull(decisions, "decisions cannot be null");
+    }
+
+    public ApplyModerationWorkflowOutcomeResult handle(SynchronizeModerationWorkflowTaskCommand callback) {
+        Objects.requireNonNull(callback, "callback cannot be null");
+        var synchronizedTask = lifecycle.handle(callback);
+        if (synchronizedTask.outcome() == tech.kayys.numou.feedback.application.command.ModerationWorkflowTaskSyncResult.Outcome.STALE
+                || !synchronizedTask.status().terminal()) {
+            return new ApplyModerationWorkflowOutcomeResult(synchronizedTask, java.util.Optional.empty(),
+                    ApplyModerationWorkflowOutcomeResult.Outcome.STALE);
+        }
+
+        // Resolve again for REPLAYED callbacks: this repairs a crash after lifecycle commit but
+        // before the moderation decision transaction. Decision idempotency prevents double apply.
+        var proposed = outcomePolicy.resolveDecision(callback);
+        if (proposed.isEmpty()) {
+            return new ApplyModerationWorkflowOutcomeResult(synchronizedTask, java.util.Optional.empty(),
+                    ApplyModerationWorkflowOutcomeResult.Outcome.NO_DECISION);
+        }
+        RecordModerationDecisionCommand decision = proposed.orElseThrow();
+        String expectedKey = IDEMPOTENCY_PREFIX + callback.callbackEventId();
+        if (!callback.tenantId().equals(decision.tenantId())) {
+            throw new SecurityException("Workflow outcome decision tenant does not match authenticated callback");
+        }
+        if (!expectedKey.equals(decision.idempotencyKey())) {
+            throw new IllegalArgumentException("Workflow outcome decision must use the callback-scoped idempotency key");
+        }
+        if (!callback.occurredAt().equals(decision.decidedAt())) {
+            throw new IllegalArgumentException("Workflow outcome decision time must match the verified callback time");
+        }
+
+        var recorded = decisions.handle(decision);
+        return new ApplyModerationWorkflowOutcomeResult(synchronizedTask,
+                java.util.Optional.of(recorded),
+                recorded.replayed() ? ApplyModerationWorkflowOutcomeResult.Outcome.REPLAYED
+                        : ApplyModerationWorkflowOutcomeResult.Outcome.APPLIED);
+    }
+}
