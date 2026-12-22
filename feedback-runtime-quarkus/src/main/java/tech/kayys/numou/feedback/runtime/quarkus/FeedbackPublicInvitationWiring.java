@@ -7,11 +7,14 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresFeedbackSurveyRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationDecisionRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationPolicyRepository;
+import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationPolicyExecutionRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresPublicInvitationRateLimitRepository;
 import tech.kayys.numou.feedback.adapter.survey.SurveyResponseSubmissionBridge;
 import tech.kayys.numou.feedback.application.command.SubmitDistributedSurveyResponseHandler;
 import tech.kayys.numou.feedback.application.command.RecordModerationDecisionHandler;
 import tech.kayys.numou.feedback.application.command.SaveModerationPolicyHandler;
+import tech.kayys.numou.feedback.application.command.EvaluateModerationPolicyHandler;
+import tech.kayys.numou.feedback.application.command.ExecuteModerationPolicyHandler;
 import tech.kayys.numou.feedback.application.port.DistributedSurveyResponsePort;
 import tech.kayys.numou.feedback.application.port.PublicInvitationRateLimitRepository;
 import tech.kayys.numou.feedback.application.port.ModerationAccessPolicy;
@@ -20,6 +23,8 @@ import tech.kayys.numou.feedback.application.port.ModerationHistoryAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationPolicyAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationPolicyHistoryAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationPolicyRepository;
+import tech.kayys.numou.feedback.application.port.ModerationPolicyExecutionAccessPolicy;
+import tech.kayys.numou.feedback.application.port.ModerationPolicyExecutionRepository;
 import tech.kayys.numou.feedback.application.port.PublicSurveyAccessPort;
 import tech.kayys.numou.feedback.application.port.SurveyDistributionRepository;
 import tech.kayys.numou.feedback.application.query.ResolveSurveyDistributionHandler;
@@ -107,6 +112,33 @@ public class FeedbackPublicInvitationWiring {
     ListModerationPolicyRevisionsHandler listModerationPolicyRevisionsHandler(
             ModerationPolicyRepository repository, ModerationPolicyHistoryAccessPolicy access) {
         return new ListModerationPolicyRevisionsHandler(repository, access);
+    }
+
+    @Produces
+    @ApplicationScoped
+    @DefaultBean
+    ModerationPolicyExecutionAccessPolicy denyModerationPolicyExecutionByDefault() {
+        return (tenant, actor, feedback, targetType, targetId) -> false;
+    }
+
+    @Produces
+    @ApplicationScoped
+    PostgresModerationPolicyExecutionRepository moderationPolicyExecutionRepository(DataSource dataSource) {
+        return new PostgresModerationPolicyExecutionRepository(dataSource);
+    }
+
+    @Produces
+    @ApplicationScoped
+    EvaluateModerationPolicyHandler evaluateModerationPolicyHandler(ModerationPolicyRepository policies) {
+        return new EvaluateModerationPolicyHandler(policies);
+    }
+
+    @Produces
+    @ApplicationScoped
+    ExecuteModerationPolicyHandler executeModerationPolicyHandler(
+            EvaluateModerationPolicyHandler evaluator, ModerationPolicyRepository policies,
+            ModerationPolicyExecutionRepository executions, ModerationPolicyExecutionAccessPolicy access) {
+        return new ExecuteModerationPolicyHandler(evaluator, policies, executions, access);
     }
 
     @Produces

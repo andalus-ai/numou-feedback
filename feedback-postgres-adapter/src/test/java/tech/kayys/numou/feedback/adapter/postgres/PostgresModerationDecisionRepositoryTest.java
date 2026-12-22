@@ -252,6 +252,210 @@ class PostgresModerationDecisionRepositoryTest {
         }
     }
 
+    @Test
+    void autoHidePolicyExecutionAtomicallyUpdatesTargetDecisionExecutionAndOutbox() throws Exception {
+        TenantId tenant = TenantId.generate();
+        Feedback feedback = createFeedback(tenant, "policy-execution-hide-feedback");
+        UUID policyId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-12-20T01:00:00Z");
+        ModerationPolicy policy = new ModerationPolicy(policyId, tenant, "Auto hide",
+                null, null, ModerationTargetType.FEEDBACK, 1, true,
+                8500, 95, 2, now.minusSeconds(60), null);
+        new PostgresModerationPolicyRepository(dataSource).saveNextVersion(policy, 0);
+        ModerationPolicyEvaluation evaluation = policy.evaluate(null, null,
+                ModerationTargetType.FEEDBACK, 20, 9900, now);
+        assertEquals(ModerationPolicyDisposition.AUTO_HIDE, evaluation.disposition());
+
+        ModerationPolicyExecution execution = new ModerationPolicyExecution(UUID.randomUUID(), tenant,
+                feedback.id(), ModerationTargetType.FEEDBACK, feedback.id().toString(),
+                "trusted-moderation-engine", evaluation, policy.requiredApprovals(), 0, now);
+        PostgresModerationPolicyExecutionRepository repository =
+                new PostgresModerationPolicyExecutionRepository(dataSource);
+        var first = repository.executeAtomically(execution, "policy-hide-key", "a".repeat(64));
+        var replay = repository.findResult(tenant, "policy-hide-key", "a".repeat(64)).orElseThrow().asReplay();
+        assertFalse(first.replayed());
+        assertTrue(replay.replayed());
+        assertEquals(execution.executionId(), replay.executionId());
+        assertEquals(1, first.resultingResourceVersion());
+
+        try (Connection c = dataSource.getConnection();
+             var s = c.prepareStatement("""
+                     SELECT moderation_hidden, moderation_version FROM feedback_items
+                      WHERE tenant_id = ? AND id = ?
+                     """)) {
+            s.setObject(1, tenant.value());
+            s.setObject(2, feedback.id().value());
+            try (var row = s.executeQuery()) {
+                assertTrue(row.next());
+                assertTrue(row.getBoolean(1));
+                assertEquals(1, row.getLong(2));
+            }
+        }
+        assertEquals(1, count("feedback_moderation_policy_executions", tenant));
+        assertEquals(1, count("feedback_moderation_decisions", tenant));
+        try (Connection c = dataSource.getConnection();
+             var s = c.prepareStatement("SELECT event_type, payload::text FROM feedback_outbox WHERE event_id = ?")) {
+            s.setObject(1, execution.executionId());
+            try (var row = s.executeQuery()) {
+                assertTrue(row.next());
+                assertEquals("feedback.moderation-decision-recorded.v2", row.getString(1));
+                assertTrue(row.getString(2).contains("AUTO_HIDE"));
+                assertTrue(row.getString(2).contains("reasonCode"));
+                assertTrue(row.getString(2).contains("resourceVersion"));
+                assertTrue(row.getString(2).contains("policyRiskScore"));
+                assertFalse(row.getString(2).contains("Feedback body"));
+            }
+        }
+    }
+
+    @Test
+    void escalationAndManualReviewCommitOnlyWorkflowOutboxRequests() throws Exception {
+        TenantId tenant = TenantId.generate();
+        Instant now = Instant.parse("2026-12-20T02:00:00Z");
+        UUID policyId = UUID.randomUUID();
+        ModerationPolicy policy = new ModerationPolicy(policyId, tenant, "Escalation policy",
+                null, null, ModerationTargetType.FEEDBACK, 1, true,
+                9000, 90, 3, now.minusSeconds(60), null);
+        new PostgresModerationPolicyRepository(dataSource).saveNextVersion(policy, 0);
+        Feedback escalationFeedback = createFeedback(tenant, "policy-escalate-feedback");
+        Feedback reviewFeedback = createFeedback(tenant, "policy-review-feedback");
+        ModerationPolicyEvaluation escalation = policy.evaluate(null, null,
+                ModerationTargetType.FEEDBACK, 95, 4000, now);
+        ModerationPolicyEvaluation manual = policy.evaluate(null, null,
+                ModerationTargetType.FEEDBACK, 20, 4000, now);
+        assertEquals(ModerationPolicyDisposition.ESCALATE, escalation.disposition());
+        assertEquals(ModerationPolicyDisposition.MANUAL_REVIEW, manual.disposition());
+
+        PostgresModerationPolicyExecutionRepository repository =
+                new PostgresModerationPolicyExecutionRepository(dataSource);
+        ModerationPolicyExecution escalationExecution = new ModerationPolicyExecution(UUID.randomUUID(), tenant,
+                escalationFeedback.id(), ModerationTargetType.FEEDBACK, escalationFeedback.id().toString(),
+                "trusted-moderation-engine", escalation, policy.requiredApprovals(), 0, now);
+        ModerationPolicyExecution reviewExecution = new ModerationPolicyExecution(UUID.randomUUID(), tenant,
+                reviewFeedback.id(), ModerationTargetType.FEEDBACK, reviewFeedback.id().toString(),
+                "trusted-moderation-engine", manual, policy.requiredApprovals(), 0, now.plusSeconds(1));
+        repository.executeAtomically(escalationExecution, "policy-escalate-key", "b".repeat(64));
+        repository.executeAtomically(reviewExecution, "policy-review-key", "c".repeat(64));
+
+        assertEquals(2, count("feedback_moderation_policy_executions", tenant));
+        assertEquals(0, count("feedback_moderation_decisions", tenant));
+        try (Connection c = dataSource.getConnection();
+             var s = c.prepareStatement("""
+                     SELECT event_type FROM feedback_outbox
+                      WHERE event_id IN (?, ?) ORDER BY event_type
+                     """)) {
+            s.setObject(1, escalationExecution.executionId());
+            s.setObject(2, reviewExecution.executionId());
+            try (var rows = s.executeQuery()) {
+                assertTrue(rows.next());
+                assertEquals("feedback.moderation-escalation-requested.v1", rows.getString(1));
+                assertTrue(rows.next());
+                assertEquals("feedback.moderation-review-requested.v1", rows.getString(1));
+                assertFalse(rows.next());
+            }
+        }
+        try (Connection c = dataSource.getConnection();
+             var s = c.prepareStatement("""
+                     SELECT moderation_hidden, moderation_version FROM feedback_items
+                      WHERE tenant_id = ? AND id IN (?, ?)
+                     """)) {
+            s.setObject(1, tenant.value());
+            s.setObject(2, escalationFeedback.id().value());
+            s.setObject(3, reviewFeedback.id().value());
+            try (var rows = s.executeQuery()) {
+                int checked = 0;
+                while (rows.next()) {
+                    assertFalse(rows.getBoolean(1));
+                    assertEquals(0, rows.getLong(2));
+                    checked++;
+                }
+                assertEquals(2, checked);
+            }
+        }
+    }
+
+    @Test
+    void policyExecutionRejectsStalePolicyRevisionInsideTransaction() {
+        TenantId tenant = TenantId.generate();
+        Feedback feedback = createFeedback(tenant, "policy-execution-stale-policy");
+        Instant now = Instant.parse("2026-12-20T03:00:00Z");
+        UUID policyId = UUID.randomUUID();
+        ModerationPolicy first = new ModerationPolicy(policyId, tenant, "Revision one",
+                null, null, ModerationTargetType.FEEDBACK, 1, true, 8500, 95, 1,
+                now.minusSeconds(60), null);
+        ModerationPolicy second = new ModerationPolicy(policyId, tenant, "Revision two",
+                null, null, ModerationTargetType.FEEDBACK, 2, true, 8500, 95, 1,
+                now.minusSeconds(60), null);
+        PostgresModerationPolicyRepository policies = new PostgresModerationPolicyRepository(dataSource);
+        policies.saveNextVersion(first, 0);
+        ModerationPolicyEvaluation oldEvaluation = first.evaluate(null, null,
+                ModerationTargetType.FEEDBACK, 10, 9900, now);
+        policies.saveNextVersion(second, 1);
+        ModerationPolicyExecution execution = new ModerationPolicyExecution(UUID.randomUUID(), tenant,
+                feedback.id(), ModerationTargetType.FEEDBACK, feedback.id().toString(),
+                "trusted-engine", oldEvaluation, 1, 0, now);
+        PostgresModerationPolicyExecutionRepository repository =
+                new PostgresModerationPolicyExecutionRepository(dataSource);
+        assertThrows(IllegalStateException.class,
+                () -> repository.executeAtomically(execution, "stale-policy-execution", "d".repeat(64)));
+        assertEquals(0, count("feedback_moderation_policy_executions", tenant));
+        assertEquals(0, count("feedback_moderation_policy_execution_idempotency", tenant));
+        try (Connection c = dataSource.getConnection();
+             var s = c.prepareStatement("SELECT moderation_hidden, moderation_version FROM feedback_items WHERE tenant_id = ? AND id = ?")) {
+            s.setObject(1, tenant.value());
+            s.setObject(2, feedback.id().value());
+            try (var row = s.executeQuery()) {
+                assertTrue(row.next());
+                assertFalse(row.getBoolean(1));
+                assertEquals(0, row.getLong(2));
+            }
+        }
+    }
+
+    @Test
+    void policyExecutionRollsBackTargetAuditIdempotencyAndOutboxOnDeliveryRecordFailure() throws Exception {
+        TenantId tenant = TenantId.generate();
+        Feedback feedback = createFeedback(tenant, "policy-execution-outbox-rollback");
+        Instant now = Instant.parse("2026-12-20T04:00:00Z");
+        ModerationPolicy policy = new ModerationPolicy(UUID.randomUUID(), tenant, "Rollback policy",
+                null, null, ModerationTargetType.FEEDBACK, 1, true, 8500, 95, 1,
+                now.minusSeconds(60), null);
+        new PostgresModerationPolicyRepository(dataSource).saveNextVersion(policy, 0);
+        ModerationPolicyEvaluation evaluation = policy.evaluate(null, null,
+                ModerationTargetType.FEEDBACK, 10, 9900, now);
+        ModerationPolicyExecution execution = new ModerationPolicyExecution(UUID.randomUUID(), tenant,
+                feedback.id(), ModerationTargetType.FEEDBACK, feedback.id().toString(),
+                "trusted-engine", evaluation, 1, 0, now);
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("CREATE OR REPLACE FUNCTION reject_policy_outbox_test() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'forced policy outbox failure'; END; $");
+            s.execute("CREATE TRIGGER reject_policy_outbox_test_trigger BEFORE INSERT ON feedback_outbox FOR EACH ROW EXECUTE FUNCTION reject_policy_outbox_test()");
+        }
+        try {
+            PostgresModerationPolicyExecutionRepository repository =
+                    new PostgresModerationPolicyExecutionRepository(dataSource);
+            assertThrows(RuntimeException.class,
+                    () -> repository.executeAtomically(execution, "policy-rollback-key", "e".repeat(64)));
+        } finally {
+            try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+                s.execute("DROP TRIGGER IF EXISTS reject_policy_outbox_test_trigger ON feedback_outbox");
+                s.execute("DROP FUNCTION IF EXISTS reject_policy_outbox_test()");
+            }
+        }
+        assertEquals(0, count("feedback_moderation_policy_executions", tenant));
+        assertEquals(0, count("feedback_moderation_policy_execution_idempotency", tenant));
+        assertEquals(0, count("feedback_moderation_decisions", tenant));
+        try (Connection c = dataSource.getConnection();
+             var s = c.prepareStatement("SELECT moderation_hidden, moderation_version FROM feedback_items WHERE tenant_id = ? AND id = ?")) {
+            s.setObject(1, tenant.value());
+            s.setObject(2, feedback.id().value());
+            try (var row = s.executeQuery()) {
+                assertTrue(row.next());
+                assertFalse(row.getBoolean(1));
+                assertEquals(0, row.getLong(2));
+            }
+        }
+    }
+
     private static Feedback createFeedback(TenantId tenant, String key) {
         Feedback feedback = Feedback.submit(FeedbackId.generate(), tenant,
                 new FeedbackActor("user", UUID.randomUUID().toString()), FeedbackKind.BUG,
