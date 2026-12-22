@@ -35,7 +35,8 @@ public final class ApplyModerationWorkflowOutcomeHandler {
             return new ApplyModerationWorkflowOutcomeResult(synchronizedTask, Optional.empty(),
                     ApplyModerationWorkflowOutcomeResult.Outcome.STALE);
         }
-        if (!synchronizedTask.status().terminal()) {
+        if (synchronizedTask.status() != tech.kayys.numou.feedback.domain.moderation.WorkflowTaskStatus.APPROVED
+                && synchronizedTask.status() != tech.kayys.numou.feedback.domain.moderation.WorkflowTaskStatus.REJECTED) {
             return new ApplyModerationWorkflowOutcomeResult(synchronizedTask, Optional.empty(),
                     ApplyModerationWorkflowOutcomeResult.Outcome.LIFECYCLE_ONLY);
         }
