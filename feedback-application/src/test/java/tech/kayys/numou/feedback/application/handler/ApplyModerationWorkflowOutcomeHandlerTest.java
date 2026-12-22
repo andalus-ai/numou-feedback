@@ -62,6 +62,21 @@ class ApplyModerationWorkflowOutcomeHandlerTest {
                 handler.handle(callback).outcome());
     }
 
+    @Test void replayedTerminalCallbackRetriesDecisionResolutionAfterLifecycleCommit() {
+        var callback = new SynchronizeModerationWorkflowTaskCommand(TenantId.of(UUID.randomUUID()),
+                "workflow-service", UUID.randomUUID(), UUID.randomUUID(), 4,
+                WorkflowTaskStatus.REJECTED, Instant.parse("2026-12-22T00:00:00Z"));
+        java.util.concurrent.atomic.AtomicInteger resolutions = new java.util.concurrent.atomic.AtomicInteger();
+        var handler = new ApplyModerationWorkflowOutcomeHandler(lifecycle(
+                WorkflowTaskStatus.REJECTED, ModerationWorkflowTaskSyncResult.Outcome.REPLAYED),
+                c -> { resolutions.incrementAndGet(); return Optional.empty(); },
+                new RecordModerationDecisionHandler((t, k, f) -> Optional.empty(),
+                        (t, a, f, tt, ti, action) -> true));
+        assertEquals(ApplyModerationWorkflowOutcomeResult.Outcome.NO_DECISION,
+                handler.handle(callback).outcome());
+        assertEquals(1, resolutions.get());
+    }
+
     @Test void staleCallbackDoesNotResolveOrApplyDecision() {
         var callback = new SynchronizeModerationWorkflowTaskCommand(TenantId.of(UUID.randomUUID()),
                 "workflow-service", UUID.randomUUID(), UUID.randomUUID(), 2,
