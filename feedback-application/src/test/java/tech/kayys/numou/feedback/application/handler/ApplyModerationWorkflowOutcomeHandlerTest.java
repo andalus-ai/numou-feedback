@@ -42,11 +42,13 @@ class ApplyModerationWorkflowOutcomeHandlerTest {
                         "workflow-outcome:" + c.callbackEventId(), c.occurredAt()));
         var handler = new ApplyModerationWorkflowOutcomeHandler(lifecycle(
                 WorkflowTaskStatus.APPROVED, ModerationWorkflowTaskSyncResult.Outcome.APPLIED),
-                policy, decisionHandler);
+                policy, approvals(2, 2, 0), decisionHandler);
         var result = handler.handle(callback);
         assertEquals(ApplyModerationWorkflowOutcomeResult.Outcome.APPLIED, result.outcome());
         assertEquals("workflow-outcome:" + callbackId, persistedKey.get());
         assertTrue(result.decision().isPresent());
+        assertEquals(2, result.decision().orElseThrow().decision().workflowProvenance().approvalsReceived());
+        assertEquals(0, result.decision().orElseThrow().decision().workflowProvenance().rejectionsReceived());
     }
 
     @Test void nonTerminalCallbackDoesNotResolveOrApplyDecision() {
@@ -56,7 +58,7 @@ class ApplyModerationWorkflowOutcomeHandlerTest {
         var handler = new ApplyModerationWorkflowOutcomeHandler(lifecycle(
                 WorkflowTaskStatus.IN_PROGRESS, ModerationWorkflowTaskSyncResult.Outcome.APPLIED),
                 c -> { throw new AssertionError("non-terminal callbacks must not resolve decisions"); },
-                new RecordModerationDecisionHandler((t, k, f) -> Optional.empty(),
+                approvals(2, 0, 0), new RecordModerationDecisionHandler((t, k, f) -> Optional.empty(),
                         (t, a, f, tt, ti, action) -> true));
         assertEquals(ApplyModerationWorkflowOutcomeResult.Outcome.LIFECYCLE_ONLY,
                 handler.handle(callback).outcome());
@@ -70,11 +72,22 @@ class ApplyModerationWorkflowOutcomeHandlerTest {
         var handler = new ApplyModerationWorkflowOutcomeHandler(lifecycle(
                 WorkflowTaskStatus.REJECTED, ModerationWorkflowTaskSyncResult.Outcome.REPLAYED),
                 c -> { resolutions.incrementAndGet(); return Optional.empty(); },
-                new RecordModerationDecisionHandler((t, k, f) -> Optional.empty(),
+                approvals(2, 0, 1), new RecordModerationDecisionHandler((t, k, f) -> Optional.empty(),
                         (t, a, f, tt, ti, action) -> true));
         assertEquals(ApplyModerationWorkflowOutcomeResult.Outcome.NO_DECISION,
                 handler.handle(callback).outcome());
         assertEquals(1, resolutions.get());
+    }
+
+    @Test void rejectedWorkflowOutcomeRequiresPersistedHumanRejectionVote() {
+        TenantId tenant = TenantId.of(UUID.randomUUID());
+        UUID task = UUID.randomUUID();
+        var policy = new QuorumEnforcingModerationWorkflowOutcomeDecisionPolicy(c -> {
+            throw new AssertionError("decision mapping must not run without a rejection vote");
+        }, approvals(2, 1, 0));
+        var callback = new SynchronizeModerationWorkflowTaskCommand(tenant, "workflow-service", task,
+                UUID.randomUUID(), 5, WorkflowTaskStatus.REJECTED, Instant.parse("2026-12-22T00:00:00Z"));
+        assertThrows(SecurityException.class, () -> policy.resolveDecision(callback));
     }
 
     @Test void staleCallbackDoesNotResolveOrApplyDecision() {
@@ -84,10 +97,27 @@ class ApplyModerationWorkflowOutcomeHandlerTest {
         var handler = new ApplyModerationWorkflowOutcomeHandler(lifecycle(
                 WorkflowTaskStatus.APPROVED, ModerationWorkflowTaskSyncResult.Outcome.STALE),
                 c -> { throw new AssertionError("stale callbacks must not resolve decisions"); },
-                new RecordModerationDecisionHandler((t, k, f) -> Optional.empty(),
+                approvals(2, 0, 0), new RecordModerationDecisionHandler((t, k, f) -> Optional.empty(),
                         (t, a, f, tt, ti, action) -> true));
         assertEquals(ApplyModerationWorkflowOutcomeResult.Outcome.STALE,
                 handler.handle(callback).outcome());
+    }
+
+    private static ModerationWorkflowApprovalRepository approvals(int required, int approved, int rejected) {
+        return new ModerationWorkflowApprovalRepository() {
+            public RecordModerationWorkflowApprovalResult recordAtomically(
+                    TenantId t, UUID w, tech.kayys.numou.feedback.domain.FeedbackActor a,
+                    ModerationWorkflowApprovalVote vote, Instant at, String key, String fingerprint) {
+                throw new UnsupportedOperationException();
+            }
+            public Optional<ModerationWorkflowApprovalSummary> findSummary(TenantId t, UUID w) {
+                return Optional.of(new ModerationWorkflowApprovalSummary(UUID.randomUUID(), "submitter",
+                        required, approved, rejected, "d".repeat(64)));
+            }
+            public java.util.List<ModerationWorkflowApproval> findHistory(TenantId t, UUID w, int l, int o) {
+                return java.util.List.of();
+            }
+        };
     }
 
     private static SynchronizeModerationWorkflowTaskHandler lifecycle(
