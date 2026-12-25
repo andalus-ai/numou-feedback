@@ -139,7 +139,7 @@ public final class PostgresModerationWorkflowApprovalRepository implements Moder
 
     private Task lockTask(Connection c, UUID tenantId, UUID taskId) throws SQLException {
         String sql = """
-                SELECT t.execution_id, t.status, e.actor_id
+                SELECT t.execution_id, t.status, e.actor_id, e.required_approvals
                   FROM feedback_moderation_workflow_tasks t
                   JOIN feedback_moderation_policy_executions e
                     ON e.tenant_id = t.tenant_id AND e.execution_id = t.execution_id
@@ -152,7 +152,7 @@ public final class PostgresModerationWorkflowApprovalRepository implements Moder
             try (ResultSet r = s.executeQuery()) {
                 if (!r.next()) throw new IllegalArgumentException("Workflow task is not registered for this tenant");
                 return new Task(r.getObject("execution_id", UUID.class),
-                        r.getString("status"), r.getString("actor_id"));
+                        r.getString("status"), r.getString("actor_id"), r.getInt("required_approvals"));
             }
         }
     }
