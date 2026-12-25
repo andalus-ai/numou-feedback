@@ -122,7 +122,7 @@ public final class PostgresModerationWorkflowApprovalRepository implements Moder
                        approver_type, approver_id, vote, occurred_at
                   FROM feedback_moderation_workflow_approvals
                  WHERE tenant_id = ? AND workflow_task_id = ?
-                 ORDER BY occurred_at, approval_id
+                 ORDER BY occurred_at DESC, approval_id DESC
                  LIMIT ? OFFSET ?
                 """;
         try (Connection c = dataSource.getConnection(); PreparedStatement s = c.prepareStatement(sql)) {
