@@ -38,17 +38,18 @@ CREATE RULE feedback_workflow_approvals_no_delete AS
 ALTER TABLE feedback_moderation_decisions
     ADD COLUMN workflow_execution_id UUID,
     ADD COLUMN approvals_received INTEGER,
+    ADD COLUMN rejections_received INTEGER,
     ADD COLUMN approvals_required INTEGER,
     ADD COLUMN approval_set_fingerprint CHAR(64),
     ADD CONSTRAINT feedback_moderation_decision_workflow_execution_fk
         FOREIGN KEY (tenant_id, workflow_execution_id)
         REFERENCES feedback_moderation_policy_executions (tenant_id, execution_id),
     ADD CONSTRAINT feedback_moderation_decision_workflow_provenance_ck CHECK (
-        (workflow_execution_id IS NULL AND approvals_received IS NULL
+        (workflow_execution_id IS NULL AND approvals_received IS NULL AND rejections_received IS NULL
             AND approvals_required IS NULL AND approval_set_fingerprint IS NULL)
         OR
         (workflow_execution_id IS NOT NULL AND approvals_received BETWEEN 0 AND 100
-            AND approvals_received IS NOT NULL AND approvals_required IS NOT NULL
-            AND approval_set_fingerprint IS NOT NULL AND approvals_required BETWEEN 1 AND 5
+            AND approvals_received IS NOT NULL AND rejections_received BETWEEN 0 AND 100
+            AND approvals_required IS NOT NULL AND approval_set_fingerprint IS NOT NULL AND approvals_required BETWEEN 1 AND 5
             AND approval_set_fingerprint ~ '^[0-9a-f]{64}$')
     );
