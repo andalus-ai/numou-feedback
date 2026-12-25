@@ -481,6 +481,21 @@ class PostgresModerationDecisionRepositoryTest {
 
         PostgresModerationWorkflowApprovalRepository approvals =
                 new PostgresModerationWorkflowApprovalRepository(dataSource);
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("CREATE OR REPLACE FUNCTION reject_workflow_approval_outbox_test() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.event_type = 'feedback.moderation-workflow-approval-recorded.v1' THEN RAISE EXCEPTION 'forced approval outbox failure'; END IF; RETURN NEW; END; $");
+            s.execute("CREATE TRIGGER reject_workflow_approval_outbox_test_trigger BEFORE INSERT ON feedback_outbox FOR EACH ROW EXECUTE FUNCTION reject_workflow_approval_outbox_test()");
+        }
+        try {
+            assertThrows(RuntimeException.class, () -> approvals.recordAtomically(tenant, taskId,
+                    new FeedbackActor("staff", "rollback-reviewer"), ModerationWorkflowApprovalVote.APPROVE,
+                    now.plusMillis(500), "workflow-approval-rollback", "9".repeat(64)));
+        } finally {
+            try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+                s.execute("DROP TRIGGER IF EXISTS reject_workflow_approval_outbox_test_trigger ON feedback_outbox");
+                s.execute("DROP FUNCTION IF EXISTS reject_workflow_approval_outbox_test()");
+            }
+        }
+        assertEquals(0, count("feedback_moderation_workflow_approvals", tenant));
         var first = approvals.recordAtomically(tenant, taskId, new FeedbackActor("staff", "reviewer-a"),
                 ModerationWorkflowApprovalVote.APPROVE, now.plusSeconds(1), "workflow-approval-a", "b".repeat(64));
         var second = approvals.recordAtomically(tenant, taskId, new FeedbackActor("staff", "reviewer-b"),
