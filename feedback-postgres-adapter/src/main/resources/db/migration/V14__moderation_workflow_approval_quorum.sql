@@ -49,7 +49,8 @@ ALTER TABLE feedback_moderation_decisions
             AND approvals_required IS NULL AND approval_set_fingerprint IS NULL)
         OR
         (workflow_execution_id IS NOT NULL AND approvals_received BETWEEN 0 AND 100
-            AND approvals_received IS NOT NULL AND rejections_received BETWEEN 0 AND 100
+            AND approvals_received IS NOT NULL AND rejections_received IS NOT NULL
+            AND rejections_received BETWEEN 0 AND 100
             AND approvals_required IS NOT NULL AND approval_set_fingerprint IS NOT NULL AND approvals_required BETWEEN 1 AND 5
             AND approval_set_fingerprint ~ '^[0-9a-f]{64}$')
     );
