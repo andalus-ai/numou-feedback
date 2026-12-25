@@ -32,7 +32,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 SELECT d.decision_id, d.tenant_id, d.feedback_id, d.target_type, d.target_id,
                        d.action, d.reason_code, d.moderator_type, d.moderator_id,
                        d.decided_at, d.expected_resource_version, d.policy_id, d.policy_version,
-                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points
+                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points,
+                       d.workflow_execution_id, d.approvals_received, d.rejections_received, d.approvals_required, d.approval_set_fingerprint
                   FROM feedback_moderation_idempotency i
                   JOIN feedback_moderation_decisions d
                     ON d.tenant_id = i.tenant_id AND d.decision_id = i.decision_id
@@ -105,7 +106,9 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 SELECT d.decision_id, d.tenant_id, d.feedback_id, d.target_type, d.target_id,
                        d.action, d.reason_code, d.moderator_type, d.moderator_id,
                        d.decided_at, d.expected_resource_version, d.policy_id, d.policy_version,
-                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points, i.request_fingerprint
+                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points,
+                       d.workflow_execution_id, d.approvals_received, d.rejections_received, d.approvals_required,
+                       d.approval_set_fingerprint, i.request_fingerprint
                   FROM feedback_moderation_idempotency i
                   JOIN feedback_moderation_decisions d
                     ON d.tenant_id = i.tenant_id AND d.decision_id = i.decision_id
@@ -232,8 +235,9 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 INSERT INTO feedback_moderation_decisions
                     (decision_id, tenant_id, feedback_id, target_type, target_id, action, reason_code,
                      moderator_type, moderator_id, decided_at, expected_resource_version, resulting_resource_version,
-                     policy_id, policy_version, policy_disposition, policy_risk_score, policy_confidence_basis_points)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     policy_id, policy_version, policy_disposition, policy_risk_score, policy_confidence_basis_points,
+                     workflow_execution_id, approvals_received, rejections_received, approvals_required, approval_set_fingerprint)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """)) {
             s.setObject(1, d.decisionId());
             s.setObject(2, d.tenantId().value());
@@ -260,6 +264,20 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 s.setString(15, evaluation.disposition().name());
                 s.setInt(16, evaluation.riskScore());
                 s.setInt(17, evaluation.confidenceBasisPoints());
+            }
+            var provenance = d.workflowProvenance();
+            if (provenance == null) {
+                s.setNull(18, Types.OTHER);
+                s.setNull(19, Types.INTEGER);
+                s.setNull(20, Types.INTEGER);
+                s.setNull(21, Types.INTEGER);
+                s.setNull(22, Types.CHAR);
+            } else {
+                s.setObject(18, provenance.executionId());
+                s.setInt(19, provenance.approvalsReceived());
+                s.setInt(20, provenance.rejectionsReceived());
+                s.setInt(21, provenance.approvalsRequired());
+                s.setString(22, provenance.approvalSetFingerprint());
             }
             s.executeUpdate();
         }
@@ -289,7 +307,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 + "\"action\":" + quote(d.action().name()) + ","
                 + "\"reasonCode\":" + quote(d.reasonCode().name()) + ","
                 + "\"resourceVersion\":" + nextVersion
-                + policyPayloadFields(d.policyEvaluation()) + "}";
+                + policyPayloadFields(d.policyEvaluation())
+                + workflowPayloadFields(d.workflowProvenance()) + "}";
         try (PreparedStatement s = c.prepareStatement("""
                 INSERT INTO feedback_outbox
                     (event_id, tenant_id, aggregate_id, event_type, event_version, payload, occurred_at)
@@ -298,7 +317,7 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
             s.setObject(1, d.decisionId());
             s.setObject(2, d.tenantId().value());
             s.setObject(3, d.feedbackId().value());
-            boolean hasPolicyProvenance = d.policyEvaluation() != null;
+            boolean hasPolicyProvenance = d.policyEvaluation() != null || d.workflowProvenance() != null;
             s.setString(4, hasPolicyProvenance
                     ? "feedback.moderation-decision-recorded.v2"
                     : "feedback.moderation-decision-recorded.v1");
@@ -321,7 +340,8 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 SELECT decision_id, tenant_id, feedback_id, target_type, target_id,
                        action, reason_code, moderator_type, moderator_id,
                        decided_at, expected_resource_version, policy_id, policy_version,
-                       policy_disposition, policy_risk_score, policy_confidence_basis_points
+                       policy_disposition, policy_risk_score, policy_confidence_basis_points,
+                       workflow_execution_id, approvals_received, rejections_received, approvals_required, approval_set_fingerprint
                   FROM feedback_moderation_decisions
                  WHERE tenant_id = ? AND feedback_id = ?
                  ORDER BY decided_at DESC, decision_id DESC
@@ -354,7 +374,24 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 new FeedbackActor(r.getString("moderator_type"), r.getString("moderator_id")),
                 r.getTimestamp("decided_at").toInstant(),
                 r.getLong("expected_resource_version"),
-                policyEvaluation(r));
+                policyEvaluation(r), workflowProvenance(r));
+    }
+
+    private static String workflowPayloadFields(ModerationWorkflowDecisionProvenance provenance) {
+        if (provenance == null) return "";
+        return ",\"workflowExecutionId\":" + quote(provenance.executionId().toString())
+                + ",\"approvalsReceived\":" + provenance.approvalsReceived()
+                + ",\"rejectionsReceived\":" + provenance.rejectionsReceived()
+                + ",\"approvalsRequired\":" + provenance.approvalsRequired()
+                + ",\"approvalSetFingerprint\":" + quote(provenance.approvalSetFingerprint());
+    }
+
+    private static ModerationWorkflowDecisionProvenance workflowProvenance(ResultSet r) throws SQLException {
+        UUID executionId = r.getObject("workflow_execution_id", UUID.class);
+        if (executionId == null) return null;
+        return new ModerationWorkflowDecisionProvenance(executionId, r.getInt("approvals_received"),
+                r.getInt("rejections_received"), r.getInt("approvals_required"),
+                r.getString("approval_set_fingerprint").trim());
     }
 
     private static String policyPayloadFields(ModerationPolicyEvaluation evaluation) {
