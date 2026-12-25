@@ -513,6 +513,21 @@ class PostgresModerationDecisionRepositoryTest {
         ModerationDecision persisted = decisions.findHistory(tenant, feedback.id(), 10, 0).get(0);
         assertEquals(provenance, persisted.workflowProvenance());
         assertEquals(2, persisted.workflowProvenance().approvalsReceived());
+        assertEquals(0, persisted.workflowProvenance().rejectionsReceived());
+        try (Connection c = dataSource.getConnection();
+             var query = c.prepareStatement("SELECT event_type, event_version, payload::text FROM feedback_outbox WHERE event_id = ?")) {
+            query.setObject(1, decision.decisionId());
+            try (var row = query.executeQuery()) {
+                assertTrue(row.next());
+                assertEquals("feedback.moderation-decision-recorded.v2", row.getString(1));
+                assertEquals(2, row.getInt(2));
+                assertTrue(row.getString(3).contains("workflowExecutionId"));
+                assertTrue(row.getString(3).contains("approvalsReceived"));
+                assertTrue(row.getString(3).contains("rejectionsReceived"));
+                assertTrue(row.getString(3).contains(provenance.approvalSetFingerprint()));
+                assertFalse(row.getString(3).contains("reviewer-a"));
+            }
+        }
         assertEquals(2, count("feedback_moderation_workflow_approvals", tenant));
         assertEquals(1, count("feedback_moderation_decisions", tenant));
     }
