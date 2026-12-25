@@ -489,6 +489,13 @@ class PostgresModerationDecisionRepositoryTest {
         assertEquals(2, second.summary().approvalsReceived());
         assertEquals(2, second.summary().approvalsRequired());
         assertNotEquals(first.approval().approvalId(), second.approval().approvalId());
+        var replay = approvals.recordAtomically(tenant, taskId, new FeedbackActor("staff", "reviewer-a"),
+                ModerationWorkflowApprovalVote.APPROVE, now.plusSeconds(1), "workflow-approval-a", "b".repeat(64));
+        assertTrue(replay.replayed());
+        assertEquals(first.approval().approvalId(), replay.approval().approvalId());
+        assertThrows(SecurityException.class, () -> approvals.recordAtomically(tenant, taskId,
+                new FeedbackActor("service", "trusted-moderation-engine"), ModerationWorkflowApprovalVote.APPROVE,
+                now.plusSeconds(3), "workflow-approval-self", "f".repeat(64)));
         assertEquals(2, approvals.findHistory(tenant, taskId, 10, 0).size());
         assertThrows(IllegalStateException.class, () -> approvals.recordAtomically(tenant, taskId,
                 new FeedbackActor("staff", "reviewer-a"), ModerationWorkflowApprovalVote.APPROVE,
