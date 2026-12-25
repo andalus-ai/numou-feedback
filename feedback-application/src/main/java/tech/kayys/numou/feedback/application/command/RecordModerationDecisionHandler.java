@@ -71,6 +71,7 @@ public final class RecordModerationDecisionHandler {
                 evaluation == null ? "" : Integer.toString(evaluation.confidenceBasisPoints()),
                 command.workflowProvenance() == null ? "" : command.workflowProvenance().executionId().toString(),
                 command.workflowProvenance() == null ? "" : Integer.toString(command.workflowProvenance().approvalsReceived()),
+                command.workflowProvenance() == null ? "" : Integer.toString(command.workflowProvenance().rejectionsReceived()),
                 command.workflowProvenance() == null ? "" : Integer.toString(command.workflowProvenance().approvalsRequired()),
                 command.workflowProvenance() == null ? "" : command.workflowProvenance().approvalSetFingerprint()
         };
