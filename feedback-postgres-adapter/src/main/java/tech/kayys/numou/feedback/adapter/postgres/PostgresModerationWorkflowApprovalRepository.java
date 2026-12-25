@@ -62,6 +62,9 @@ public final class PostgresModerationWorkflowApprovalRepository implements Moder
                     throw new IllegalStateException("Workflow task no longer accepts human approvals");
                 if (task.initiatorActorId.equals(approver.actorId()))
                     throw new SecurityException("Moderation initiator cannot approve their own execution");
+                ModerationWorkflowApprovalSummary currentSummary = summary(c, tenantId.value(), workflowTaskId);
+                if (currentSummary.approvalsReceived() + currentSummary.rejectionsReceived() >= 100)
+                    throw new IllegalStateException("Workflow approval ledger has reached its bounded 100-vote limit");
                 if (findByActor(c, tenantId.value(), task.executionId, approver).isPresent())
                     throw new IllegalStateException("This human has already voted on the moderation execution");
 
