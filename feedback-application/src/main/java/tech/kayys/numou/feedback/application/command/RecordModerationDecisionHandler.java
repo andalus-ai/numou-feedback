@@ -53,7 +53,7 @@ public final class RecordModerationDecisionHandler {
         ModerationDecision decision = ModerationDecision.record(
                 tenantId, command.feedbackId(), command.targetType(), targetId,
                 command.action(), command.reasonCode(), new FeedbackActor("staff", moderatorId),
-                command.decidedAt(), command.expectedResourceVersion(), command.policyEvaluation());
+                command.decidedAt(), command.expectedResourceVersion(), command.policyEvaluation(), command.workflowProvenance());
         return repository.recordAtomically(decision, key, fingerprint);
     }
 
@@ -68,7 +68,11 @@ public final class RecordModerationDecisionHandler {
                 evaluation == null ? "" : Integer.toString(evaluation.policyVersion()),
                 evaluation == null ? "" : evaluation.disposition().name(),
                 evaluation == null ? "" : Integer.toString(evaluation.riskScore()),
-                evaluation == null ? "" : Integer.toString(evaluation.confidenceBasisPoints())
+                evaluation == null ? "" : Integer.toString(evaluation.confidenceBasisPoints()),
+                command.workflowProvenance() == null ? "" : command.workflowProvenance().executionId().toString(),
+                command.workflowProvenance() == null ? "" : Integer.toString(command.workflowProvenance().approvalsReceived()),
+                command.workflowProvenance() == null ? "" : Integer.toString(command.workflowProvenance().approvalsRequired()),
+                command.workflowProvenance() == null ? "" : command.workflowProvenance().approvalSetFingerprint()
         };
         StringBuilder canonicalBuilder = new StringBuilder();
         for (String field : fields) canonicalBuilder.append(field.length()).append(':').append(field);
