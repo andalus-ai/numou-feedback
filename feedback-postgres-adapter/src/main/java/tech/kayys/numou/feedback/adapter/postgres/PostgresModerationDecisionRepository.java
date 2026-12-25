@@ -106,7 +106,9 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
                 SELECT d.decision_id, d.tenant_id, d.feedback_id, d.target_type, d.target_id,
                        d.action, d.reason_code, d.moderator_type, d.moderator_id,
                        d.decided_at, d.expected_resource_version, d.policy_id, d.policy_version,
-                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points, i.request_fingerprint
+                       d.policy_disposition, d.policy_risk_score, d.policy_confidence_basis_points,
+                       d.workflow_execution_id, d.approvals_received, d.approvals_required,
+                       d.approval_set_fingerprint, i.request_fingerprint
                   FROM feedback_moderation_idempotency i
                   JOIN feedback_moderation_decisions d
                     ON d.tenant_id = i.tenant_id AND d.decision_id = i.decision_id
@@ -375,10 +377,10 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
 
     private static String workflowPayloadFields(ModerationWorkflowDecisionProvenance provenance) {
         if (provenance == null) return "";
-        return ",\\"workflowExecutionId\\":" + quote(provenance.executionId().toString())
-                + ",\\"approvalsReceived\\":" + provenance.approvalsReceived()
-                + ",\\"approvalsRequired\\":" + provenance.approvalsRequired()
-                + ",\\"approvalSetFingerprint\\":" + quote(provenance.approvalSetFingerprint());
+        return ",\"workflowExecutionId\":" + quote(provenance.executionId().toString())
+                + ",\"approvalsReceived\":" + provenance.approvalsReceived()
+                + ",\"approvalsRequired\":" + provenance.approvalsRequired()
+                + ",\"approvalSetFingerprint\":" + quote(provenance.approvalSetFingerprint());
     }
 
     private static ModerationWorkflowDecisionProvenance workflowProvenance(ResultSet r) throws SQLException {
