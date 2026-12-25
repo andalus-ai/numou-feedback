@@ -506,7 +506,7 @@ class PostgresModerationDecisionRepositoryTest {
         ModerationDecision persisted = decisions.findHistory(tenant, feedback.id(), 10, 0).get(0);
         assertEquals(provenance, persisted.workflowProvenance());
         assertEquals(2, persisted.workflowProvenance().approvalsReceived());
-        assertEquals(1, count("feedback_moderation_workflow_approvals", tenant));
+        assertEquals(2, count("feedback_moderation_workflow_approvals", tenant));
         assertEquals(1, count("feedback_moderation_decisions", tenant));
     }
 
