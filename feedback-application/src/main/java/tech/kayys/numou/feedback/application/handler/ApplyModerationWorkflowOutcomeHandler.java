@@ -5,6 +5,8 @@ import tech.kayys.numou.feedback.application.command.RecordModerationDecisionCom
 import tech.kayys.numou.feedback.application.command.SynchronizeModerationWorkflowTaskCommand;
 import tech.kayys.numou.feedback.application.command.ModerationWorkflowTaskSyncResult;
 import tech.kayys.numou.feedback.application.port.ModerationWorkflowOutcomeDecisionPolicy;
+import tech.kayys.numou.feedback.application.port.ModerationWorkflowApprovalRepository;
+import tech.kayys.numou.feedback.application.port.QuorumEnforcingModerationWorkflowOutcomeDecisionPolicy;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -22,9 +24,12 @@ public final class ApplyModerationWorkflowOutcomeHandler {
     public ApplyModerationWorkflowOutcomeHandler(
             SynchronizeModerationWorkflowTaskHandler lifecycle,
             ModerationWorkflowOutcomeDecisionPolicy outcomePolicy,
+            ModerationWorkflowApprovalRepository approvals,
             RecordModerationDecisionHandler decisions) {
         this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle cannot be null");
-        this.outcomePolicy = Objects.requireNonNull(outcomePolicy, "outcomePolicy cannot be null");
+        this.outcomePolicy = new QuorumEnforcingModerationWorkflowOutcomeDecisionPolicy(
+                Objects.requireNonNull(outcomePolicy, "outcomePolicy cannot be null"),
+                Objects.requireNonNull(approvals, "approvals cannot be null"));
         this.decisions = Objects.requireNonNull(decisions, "decisions cannot be null");
     }
 
