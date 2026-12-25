@@ -266,9 +266,9 @@ public final class PostgresModerationWorkflowApprovalRepository implements Moder
     }
 
     private void insertOutbox(Connection c, ModerationWorkflowApproval a) throws SQLException {
-        String payload = "{\\"executionId\\":\\"" + a.executionId()
-                + "\\",\\"workflowTaskId\\":\\"" + a.workflowTaskId()
-                + "\\",\\"vote\\":\\"" + a.vote().name() + "\\"}";
+        String payload = "{\"executionId\":\"" + a.executionId()
+                + "\",\"workflowTaskId\":\"" + a.workflowTaskId()
+                + "\",\"vote\":\"" + a.vote().name() + "\"}";
         try (PreparedStatement s = c.prepareStatement("""
                 INSERT INTO feedback_outbox
                     (event_id, tenant_id, aggregate_id, event_type, event_version, payload, occurred_at)
