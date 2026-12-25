@@ -313,7 +313,7 @@ public final class PostgresModerationDecisionRepository implements ModerationDec
             s.setObject(1, d.decisionId());
             s.setObject(2, d.tenantId().value());
             s.setObject(3, d.feedbackId().value());
-            boolean hasPolicyProvenance = d.policyEvaluation() != null;
+            boolean hasPolicyProvenance = d.policyEvaluation() != null || d.workflowProvenance() != null;
             s.setString(4, hasPolicyProvenance
                     ? "feedback.moderation-decision-recorded.v2"
                     : "feedback.moderation-decision-recorded.v1");
