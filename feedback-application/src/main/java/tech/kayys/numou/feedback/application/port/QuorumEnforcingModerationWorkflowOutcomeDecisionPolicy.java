@@ -41,7 +41,8 @@ public final class QuorumEnforcingModerationWorkflowOutcomeDecisionPolicy
         if (proposed.isEmpty()) return Optional.empty();
         RecordModerationDecisionCommand d = proposed.orElseThrow();
         var provenance = new ModerationWorkflowDecisionProvenance(summary.executionId(),
-                summary.approvalsReceived(), summary.approvalsRequired(), summary.approvalSetFingerprint());
+                summary.approvalsReceived(), summary.rejectionsReceived(),
+                summary.approvalsRequired(), summary.approvalSetFingerprint());
         return Optional.of(new RecordModerationDecisionCommand(d.tenantId(), d.moderatorId(), d.feedbackId(),
                 d.targetType(), d.targetId(), d.action(), d.reasonCode(), d.expectedResourceVersion(),
                 d.idempotencyKey(), d.decidedAt(), d.policyEvaluation(), provenance));
