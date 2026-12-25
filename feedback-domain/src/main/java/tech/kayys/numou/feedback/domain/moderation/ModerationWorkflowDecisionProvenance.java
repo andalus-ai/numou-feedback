@@ -3,7 +3,7 @@ package tech.kayys.numou.feedback.domain.moderation;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Privacy-safe proof of the distinct approval set used to authorize a Workflow decision. */
+/** Privacy-safe proof of the distinct human vote set used to authorize a Workflow decision. */
 public record ModerationWorkflowDecisionProvenance(
         UUID executionId, int approvalsReceived, int approvalsRequired, String approvalSetFingerprint) {
     public ModerationWorkflowDecisionProvenance {
