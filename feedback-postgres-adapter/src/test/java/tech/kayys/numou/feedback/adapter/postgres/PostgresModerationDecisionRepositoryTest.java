@@ -495,8 +495,8 @@ class PostgresModerationDecisionRepositoryTest {
                 now.plusSeconds(3), "workflow-approval-a-new-key", "d".repeat(64)));
 
         var provenance = new ModerationWorkflowDecisionProvenance(execution.executionId(),
-                second.summary().approvalsReceived(), second.summary().approvalsRequired(),
-                second.summary().approvalSetFingerprint());
+                second.summary().approvalsReceived(), second.summary().rejectionsReceived(),
+                second.summary().approvalsRequired(), second.summary().approvalSetFingerprint());
         ModerationDecision decision = ModerationDecision.record(tenant, feedback.id(),
                 ModerationTargetType.FEEDBACK, feedback.id().toString(), ModerationAction.HIDE_CONTENT,
                 ModerationReasonCode.SPAM, new FeedbackActor("staff", "decision-moderator"),
