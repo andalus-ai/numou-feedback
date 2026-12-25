@@ -12,8 +12,8 @@ public record ModerationWorkflowApprovalSummary(
         Objects.requireNonNull(initiatorActorId, "initiatorActorId cannot be null");
         Objects.requireNonNull(approvalSetFingerprint, "approvalSetFingerprint cannot be null");
         if (approvalsRequired < 1 || approvalsRequired > 5
-                || approvalsReceived < 0 || approvalsReceived > 5
-                || rejectionsReceived < 0 || rejectionsReceived > 5)
+                || approvalsReceived < 0 || approvalsReceived > 100
+                || rejectionsReceived < 0 || rejectionsReceived > 100)
             throw new IllegalArgumentException("Invalid moderation approval counts");
         if (!approvalSetFingerprint.matches("[0-9a-f]{64}"))
             throw new IllegalArgumentException("approvalSetFingerprint must be lowercase SHA-256 hex");
