@@ -456,6 +456,97 @@ class PostgresModerationDecisionRepositoryTest {
         }
     }
 
+    @Test
+    void workflowApprovalQuorumIsTenantScopedDistinctAndPersistedWithDecisionProvenance() throws Exception {
+        TenantId tenant = TenantId.generate();
+        Feedback feedback = createFeedback(tenant, "workflow-approval-feedback");
+        Instant now = Instant.parse("2026-12-25T02:00:00Z");
+        UUID policyId = UUID.randomUUID();
+        ModerationPolicy policy = new ModerationPolicy(policyId, tenant, "Escalation requiring quorum",
+                null, null, ModerationTargetType.FEEDBACK, 1, true,
+                9000, 90, 2, now.minusSeconds(60), null);
+        new PostgresModerationPolicyRepository(dataSource).saveNextVersion(policy, 0);
+        ModerationPolicyEvaluation evaluation = policy.evaluate(null, null,
+                ModerationTargetType.FEEDBACK, 95, 4000, now);
+        assertEquals(ModerationPolicyDisposition.ESCALATE, evaluation.disposition());
+
+        ModerationPolicyExecution execution = new ModerationPolicyExecution(UUID.randomUUID(), tenant,
+                feedback.id(), ModerationTargetType.FEEDBACK, feedback.id().toString(),
+                "trusted-moderation-engine", evaluation, 2, 0, now);
+        new PostgresModerationPolicyExecutionRepository(dataSource)
+                .executeAtomically(execution, "workflow-approval-execution", "a".repeat(64));
+        UUID taskId = UUID.randomUUID();
+        new PostgresModerationWorkflowTaskRepository(dataSource)
+                .registerAcceptedTask(tenant, execution.executionId(), execution.executionId(), taskId, now);
+
+        PostgresModerationWorkflowApprovalRepository approvals =
+                new PostgresModerationWorkflowApprovalRepository(dataSource);
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("CREATE OR REPLACE FUNCTION reject_workflow_approval_outbox_test() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.event_type = 'feedback.moderation-workflow-approval-recorded.v1' THEN RAISE EXCEPTION 'forced approval outbox failure'; END IF; RETURN NEW; END; $");
+            s.execute("CREATE TRIGGER reject_workflow_approval_outbox_test_trigger BEFORE INSERT ON feedback_outbox FOR EACH ROW EXECUTE FUNCTION reject_workflow_approval_outbox_test()");
+        }
+        try {
+            assertThrows(RuntimeException.class, () -> approvals.recordAtomically(tenant, taskId,
+                    new FeedbackActor("staff", "rollback-reviewer"), ModerationWorkflowApprovalVote.APPROVE,
+                    now.plusMillis(500), "workflow-approval-rollback", "9".repeat(64)));
+        } finally {
+            try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+                s.execute("DROP TRIGGER IF EXISTS reject_workflow_approval_outbox_test_trigger ON feedback_outbox");
+                s.execute("DROP FUNCTION IF EXISTS reject_workflow_approval_outbox_test()");
+            }
+        }
+        assertEquals(0, count("feedback_moderation_workflow_approvals", tenant));
+        var first = approvals.recordAtomically(tenant, taskId, new FeedbackActor("staff", "reviewer-a"),
+                ModerationWorkflowApprovalVote.APPROVE, now.plusSeconds(1), "workflow-approval-a", "b".repeat(64));
+        var second = approvals.recordAtomically(tenant, taskId, new FeedbackActor("staff", "reviewer-b"),
+                ModerationWorkflowApprovalVote.APPROVE, now.plusSeconds(2), "workflow-approval-b", "c".repeat(64));
+        assertEquals(1, first.summary().approvalsReceived());
+        assertEquals(2, second.summary().approvalsReceived());
+        assertEquals(2, second.summary().approvalsRequired());
+        assertNotEquals(first.approval().approvalId(), second.approval().approvalId());
+        var replay = approvals.recordAtomically(tenant, taskId, new FeedbackActor("staff", "reviewer-a"),
+                ModerationWorkflowApprovalVote.APPROVE, now.plusSeconds(1), "workflow-approval-a", "b".repeat(64));
+        assertTrue(replay.replayed());
+        assertEquals(first.approval().approvalId(), replay.approval().approvalId());
+        assertThrows(SecurityException.class, () -> approvals.recordAtomically(tenant, taskId,
+                new FeedbackActor("service", "trusted-moderation-engine"), ModerationWorkflowApprovalVote.APPROVE,
+                now.plusSeconds(3), "workflow-approval-self", "f".repeat(64)));
+        assertEquals(2, approvals.findHistory(tenant, taskId, 10, 0).size());
+        assertThrows(IllegalStateException.class, () -> approvals.recordAtomically(tenant, taskId,
+                new FeedbackActor("staff", "reviewer-a"), ModerationWorkflowApprovalVote.APPROVE,
+                now.plusSeconds(3), "workflow-approval-a-new-key", "d".repeat(64)));
+
+        var provenance = new ModerationWorkflowDecisionProvenance(execution.executionId(),
+                second.summary().approvalsReceived(), second.summary().rejectionsReceived(),
+                second.summary().approvalsRequired(), second.summary().approvalSetFingerprint());
+        ModerationDecision decision = ModerationDecision.record(tenant, feedback.id(),
+                ModerationTargetType.FEEDBACK, feedback.id().toString(), ModerationAction.HIDE_CONTENT,
+                ModerationReasonCode.SPAM, new FeedbackActor("staff", "decision-moderator"),
+                now.plusSeconds(4), 0, evaluation, provenance);
+        PostgresModerationDecisionRepository decisions = new PostgresModerationDecisionRepository(dataSource);
+        decisions.recordAtomically(decision, "workflow-outcome-decision", "e".repeat(64));
+        ModerationDecision persisted = decisions.findHistory(tenant, feedback.id(), 10, 0).get(0);
+        assertEquals(provenance, persisted.workflowProvenance());
+        assertEquals(2, persisted.workflowProvenance().approvalsReceived());
+        assertEquals(0, persisted.workflowProvenance().rejectionsReceived());
+        try (Connection c = dataSource.getConnection();
+             var query = c.prepareStatement("SELECT event_type, event_version, payload::text FROM feedback_outbox WHERE event_id = ?")) {
+            query.setObject(1, decision.decisionId());
+            try (var row = query.executeQuery()) {
+                assertTrue(row.next());
+                assertEquals("feedback.moderation-decision-recorded.v2", row.getString(1));
+                assertEquals(2, row.getInt(2));
+                assertTrue(row.getString(3).contains("workflowExecutionId"));
+                assertTrue(row.getString(3).contains("approvalsReceived"));
+                assertTrue(row.getString(3).contains("rejectionsReceived"));
+                assertTrue(row.getString(3).contains(provenance.approvalSetFingerprint()));
+                assertFalse(row.getString(3).contains("reviewer-a"));
+            }
+        }
+        assertEquals(2, count("feedback_moderation_workflow_approvals", tenant));
+        assertEquals(1, count("feedback_moderation_decisions", tenant));
+    }
+
     private static Feedback createFeedback(TenantId tenant, String key) {
         Feedback feedback = Feedback.submit(FeedbackId.generate(), tenant,
                 new FeedbackActor("user", UUID.randomUUID().toString()), FeedbackKind.BUG,

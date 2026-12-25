@@ -7,20 +7,27 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Immutable moderation audit decision; policy provenance is optional for legacy/manual decisions. */
+/** Immutable moderation audit decision with optional policy and Workflow approval provenance. */
 public record ModerationDecision(
         UUID decisionId, TenantId tenantId, FeedbackId feedbackId,
         ModerationTargetType targetType, String targetId, ModerationAction action,
         ModerationReasonCode reasonCode, FeedbackActor moderator, Instant decidedAt,
-        long expectedResourceVersion, ModerationPolicyEvaluation policyEvaluation) {
+        long expectedResourceVersion, ModerationPolicyEvaluation policyEvaluation,
+        ModerationWorkflowDecisionProvenance workflowProvenance) {
 
-    /** Backwards-compatible constructor for decisions not evaluated by a policy. */
     public ModerationDecision(UUID decisionId, TenantId tenantId, FeedbackId feedbackId,
             ModerationTargetType targetType, String targetId, ModerationAction action,
             ModerationReasonCode reasonCode, FeedbackActor moderator, Instant decidedAt,
             long expectedResourceVersion) {
         this(decisionId, tenantId, feedbackId, targetType, targetId, action, reasonCode,
-                moderator, decidedAt, expectedResourceVersion, null);
+                moderator, decidedAt, expectedResourceVersion, null, null);
+    }
+    public ModerationDecision(UUID decisionId, TenantId tenantId, FeedbackId feedbackId,
+            ModerationTargetType targetType, String targetId, ModerationAction action,
+            ModerationReasonCode reasonCode, FeedbackActor moderator, Instant decidedAt,
+            long expectedResourceVersion, ModerationPolicyEvaluation policyEvaluation) {
+        this(decisionId, tenantId, feedbackId, targetType, targetId, action, reasonCode,
+                moderator, decidedAt, expectedResourceVersion, policyEvaluation, null);
     }
 
     public ModerationDecision {
@@ -43,8 +50,7 @@ public record ModerationDecision(
             throw new IllegalArgumentException("Restoring content requires FALSE_POSITIVE reason");
         if (action == ModerationAction.CLEAR_SPAM_FLAG && reasonCode != ModerationReasonCode.FALSE_POSITIVE)
             throw new IllegalArgumentException("Clearing a spam flag requires FALSE_POSITIVE reason");
-        if (policyEvaluation != null
-                && policyEvaluation.disposition() == ModerationPolicyDisposition.AUTO_HIDE
+        if (policyEvaluation != null && policyEvaluation.disposition() == ModerationPolicyDisposition.AUTO_HIDE
                 && action != ModerationAction.HIDE_CONTENT)
             throw new IllegalArgumentException("AUTO_HIDE policy evaluation must result in HIDE_CONTENT");
     }
@@ -54,14 +60,22 @@ public record ModerationDecision(
             ModerationReasonCode reasonCode, FeedbackActor moderator, Instant decidedAt,
             long expectedResourceVersion) {
         return record(tenantId, feedbackId, targetType, targetId, action, reasonCode,
-                moderator, decidedAt, expectedResourceVersion, null);
+                moderator, decidedAt, expectedResourceVersion, null, null);
     }
-
     public static ModerationDecision record(TenantId tenantId, FeedbackId feedbackId,
             ModerationTargetType targetType, String targetId, ModerationAction action,
             ModerationReasonCode reasonCode, FeedbackActor moderator, Instant decidedAt,
             long expectedResourceVersion, ModerationPolicyEvaluation policyEvaluation) {
+        return record(tenantId, feedbackId, targetType, targetId, action, reasonCode,
+                moderator, decidedAt, expectedResourceVersion, policyEvaluation, null);
+    }
+    public static ModerationDecision record(TenantId tenantId, FeedbackId feedbackId,
+            ModerationTargetType targetType, String targetId, ModerationAction action,
+            ModerationReasonCode reasonCode, FeedbackActor moderator, Instant decidedAt,
+            long expectedResourceVersion, ModerationPolicyEvaluation policyEvaluation,
+            ModerationWorkflowDecisionProvenance workflowProvenance) {
         return new ModerationDecision(UUID.randomUUID(), tenantId, feedbackId, targetType,
-                targetId, action, reasonCode, moderator, decidedAt, expectedResourceVersion, policyEvaluation);
+                targetId, action, reasonCode, moderator, decidedAt, expectedResourceVersion,
+                policyEvaluation, workflowProvenance);
     }
 }

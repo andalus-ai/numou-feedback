@@ -10,12 +10,19 @@ public record RecordModerationDecisionCommand(
         TenantId tenantId, String moderatorId, FeedbackId feedbackId,
         ModerationTargetType targetType, String targetId, ModerationAction action,
         ModerationReasonCode reasonCode, long expectedResourceVersion,
-        String idempotencyKey, Instant decidedAt, ModerationPolicyEvaluation policyEvaluation) {
-    /** Backwards-compatible constructor for existing manual moderation callers. */
+        String idempotencyKey, Instant decidedAt, ModerationPolicyEvaluation policyEvaluation,
+        ModerationWorkflowDecisionProvenance workflowProvenance) {
     public RecordModerationDecisionCommand(TenantId tenantId, String moderatorId, FeedbackId feedbackId,
             ModerationTargetType targetType, String targetId, ModerationAction action,
             ModerationReasonCode reasonCode, long expectedResourceVersion, String idempotencyKey, Instant decidedAt) {
         this(tenantId, moderatorId, feedbackId, targetType, targetId, action, reasonCode,
-                expectedResourceVersion, idempotencyKey, decidedAt, null);
+                expectedResourceVersion, idempotencyKey, decidedAt, null, null);
+    }
+    public RecordModerationDecisionCommand(TenantId tenantId, String moderatorId, FeedbackId feedbackId,
+            ModerationTargetType targetType, String targetId, ModerationAction action,
+            ModerationReasonCode reasonCode, long expectedResourceVersion, String idempotencyKey,
+            Instant decidedAt, ModerationPolicyEvaluation policyEvaluation) {
+        this(tenantId, moderatorId, feedbackId, targetType, targetId, action, reasonCode,
+                expectedResourceVersion, idempotencyKey, decidedAt, policyEvaluation, null);
     }
 }
