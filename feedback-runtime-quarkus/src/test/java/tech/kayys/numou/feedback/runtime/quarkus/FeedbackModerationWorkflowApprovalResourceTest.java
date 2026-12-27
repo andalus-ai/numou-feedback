@@ -64,6 +64,25 @@ class FeedbackModerationWorkflowApprovalResourceTest {
         assertNull(repository.lastTenant);
     }
 
+    @Test
+    void servicePrincipalCannotCastHumanApprovalVote() {
+        TenantId tenant = TenantId.generate();
+        FakeApprovals repository = new FakeApprovals(UUID.randomUUID());
+        var handler = new RecordModerationWorkflowApprovalHandler((t, a, id) -> true, repository);
+        FeedbackModerationRequestContext serviceContext = new FeedbackModerationRequestContext() {
+            @Override public TenantId tenantId() { return tenant; }
+            @Override public String moderatorId() { return "workflow-service"; }
+            @Override public String moderatorActorType() { return "service"; }
+        };
+        var resource = new FeedbackModerationWorkflowApprovalResource(handler, repository,
+                serviceContext, (t, a, id) -> true, Clock.systemUTC());
+
+        assertThrows(FeedbackModerationHttpException.class, () -> resource.vote(
+                UUID.randomUUID().toString(), "service-vote",
+                new FeedbackModerationWorkflowApprovalResource.ApprovalVoteRequest(ModerationWorkflowApprovalVote.APPROVE)));
+        assertNull(repository.lastTenant);
+    }
+
     private static FeedbackModerationWorkflowApprovalResource resource(
             TenantId tenant, String actor, FakeApprovals repository,
             RecordModerationWorkflowApprovalHandler handler,
