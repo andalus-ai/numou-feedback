@@ -90,6 +90,7 @@ class FeedbackModerationWorkflowApprovalResourceTest {
         FeedbackModerationRequestContext context = new FeedbackModerationRequestContext() {
             @Override public TenantId tenantId() { return tenant; }
             @Override public String moderatorId() { return actor; }
+            @Override public String moderatorActorType() { return "user"; }
         };
         return new FeedbackModerationWorkflowApprovalResource(handler, repository, context, history,
                 Clock.fixed(Instant.parse("2026-12-28T00:00:00Z"), java.time.ZoneOffset.UTC));
