@@ -55,7 +55,7 @@ public class FeedbackModerationWorkflowApprovalResource {
             throw new BadRequestException("Idempotency-Key header must contain 1..200 characters");
 
         var result = authorized(() -> record.handle(new RecordModerationWorkflowApprovalCommand(
-                trustedTenant(), trustedActor(), workflowTask, request.vote(),
+                trustedTenant(), workflowTask, trustedActor(), request.vote(),
                 idempotencyKey, clock.instant())));
         return noStore(Response.status(result.replayed()
                 ? Response.Status.OK : Response.Status.CREATED).entity(result)).build();
@@ -84,8 +84,6 @@ public class FeedbackModerationWorkflowApprovalResource {
         });
         return noStore(Response.ok(page)).build();
     }
-
-    private TenantAndActor unused() { return null; }
 
     private tech.kayys.numou.foundation.domain.tenant.TenantId trustedTenant() {
         var tenant = context.tenantId();
@@ -130,6 +128,4 @@ public class FeedbackModerationWorkflowApprovalResource {
     public record ApprovalHistoryResponse(
             tech.kayys.numou.feedback.application.command.ModerationWorkflowApprovalSummary summary,
             java.util.List<tech.kayys.numou.feedback.domain.moderation.ModerationWorkflowApproval> approvals,
-            int limit, int offset) { }
-    private record TenantAndActor() { }
-}
+            int limit, int offset) { }}
