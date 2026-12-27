@@ -13,4 +13,7 @@ import tech.kayys.numou.foundation.domain.tenant.TenantId;
 public interface FeedbackModerationRequestContext {
     TenantId tenantId();
     String moderatorId();
+
+    /** Canonical host principal type; service identities must not impersonate a human approver. */
+    default String moderatorActorType() { return "user"; }
 }
