@@ -15,5 +15,5 @@ public interface FeedbackModerationRequestContext {
     String moderatorId();
 
     /** Canonical host principal type; service identities must not impersonate a human approver. */
-    default String moderatorActorType() { return "user"; }
+    default String moderatorActorType() { return "unknown"; }
 }
