@@ -94,8 +94,8 @@ public class FeedbackModerationWorkflowApprovalResource {
     private FeedbackActor trustedActor() {
         String id = context.moderatorId();
         String type = context.moderatorActorType();
-        if (id == null || id.isBlank() || id.trim().length() > 200)
-            throw new SecurityException("Authenticated human principal is required");
+        if (id == null || id.isBlank() || id.trim().length() > 200 || !"user".equals(type))
+            throw new SecurityException("A verified human user principal is required for an approval vote");
         return new FeedbackActor(type, id);
     }
 
