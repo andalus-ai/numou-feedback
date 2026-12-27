@@ -6,12 +6,14 @@ import jakarta.enterprise.inject.Produces;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresFeedbackSurveyRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationDecisionRepository;
+import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationWorkflowApprovalRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationPolicyRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationPolicyExecutionRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresPublicInvitationRateLimitRepository;
 import tech.kayys.numou.feedback.adapter.survey.SurveyResponseSubmissionBridge;
 import tech.kayys.numou.feedback.application.command.SubmitDistributedSurveyResponseHandler;
 import tech.kayys.numou.feedback.application.command.RecordModerationDecisionHandler;
+import tech.kayys.numou.feedback.application.command.RecordModerationWorkflowApprovalHandler;
 import tech.kayys.numou.feedback.application.command.SaveModerationPolicyHandler;
 import tech.kayys.numou.feedback.application.command.EvaluateModerationPolicyHandler;
 import tech.kayys.numou.feedback.application.command.ExecuteModerationPolicyHandler;
@@ -19,6 +21,8 @@ import tech.kayys.numou.feedback.application.port.DistributedSurveyResponsePort;
 import tech.kayys.numou.feedback.application.port.PublicInvitationRateLimitRepository;
 import tech.kayys.numou.feedback.application.port.ModerationAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationDecisionRepository;
+import tech.kayys.numou.feedback.application.port.ModerationWorkflowApprovalAccessPolicy;
+import tech.kayys.numou.feedback.application.port.ModerationWorkflowApprovalRepository;
 import tech.kayys.numou.feedback.application.port.ModerationHistoryAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationPolicyAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationPolicyHistoryAccessPolicy;
@@ -139,6 +143,33 @@ public class FeedbackPublicInvitationWiring {
             EvaluateModerationPolicyHandler evaluator, ModerationPolicyRepository policies,
             ModerationPolicyExecutionRepository executions, ModerationPolicyExecutionAccessPolicy access) {
         return new ExecuteModerationPolicyHandler(evaluator, policies, executions, access);
+    }
+
+    @Produces
+    @ApplicationScoped
+    @DefaultBean
+    ModerationWorkflowApprovalAccessPolicy denyWorkflowApprovalByDefault() {
+        return (tenant, approver, task) -> false;
+    }
+
+    @Produces
+    @ApplicationScoped
+    @DefaultBean
+    ModerationWorkflowApprovalHistoryAccessPolicy denyWorkflowApprovalHistoryByDefault() {
+        return (tenant, reader, task) -> false;
+    }
+
+    @Produces
+    @ApplicationScoped
+    PostgresModerationWorkflowApprovalRepository moderationWorkflowApprovalRepository(DataSource dataSource) {
+        return new PostgresModerationWorkflowApprovalRepository(dataSource);
+    }
+
+    @Produces
+    @ApplicationScoped
+    RecordModerationWorkflowApprovalHandler recordModerationWorkflowApprovalHandler(
+            ModerationWorkflowApprovalAccessPolicy access, ModerationWorkflowApprovalRepository approvals) {
+        return new RecordModerationWorkflowApprovalHandler(access, approvals);
     }
 
     @Produces
