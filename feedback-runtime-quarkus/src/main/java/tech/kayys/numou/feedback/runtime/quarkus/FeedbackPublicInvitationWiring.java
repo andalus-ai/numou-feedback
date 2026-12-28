@@ -7,6 +7,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresFeedbackSurveyRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationDecisionRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationWorkflowApprovalRepository;
+import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationWorkflowTaskRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationPolicyRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresModerationPolicyExecutionRepository;
 import tech.kayys.numou.feedback.adapter.postgres.PostgresPublicInvitationRateLimitRepository;
@@ -14,6 +15,8 @@ import tech.kayys.numou.feedback.adapter.survey.SurveyResponseSubmissionBridge;
 import tech.kayys.numou.feedback.application.command.SubmitDistributedSurveyResponseHandler;
 import tech.kayys.numou.feedback.application.command.RecordModerationDecisionHandler;
 import tech.kayys.numou.feedback.application.command.RecordModerationWorkflowApprovalHandler;
+import tech.kayys.numou.feedback.application.handler.SynchronizeModerationWorkflowTaskHandler;
+import tech.kayys.numou.feedback.application.handler.ApplyModerationWorkflowOutcomeHandler;
 import tech.kayys.numou.feedback.application.command.SaveModerationPolicyHandler;
 import tech.kayys.numou.feedback.application.command.EvaluateModerationPolicyHandler;
 import tech.kayys.numou.feedback.application.command.ExecuteModerationPolicyHandler;
@@ -23,6 +26,9 @@ import tech.kayys.numou.feedback.application.port.ModerationAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationDecisionRepository;
 import tech.kayys.numou.feedback.application.port.ModerationWorkflowApprovalAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationWorkflowApprovalRepository;
+import tech.kayys.numou.feedback.application.port.ModerationWorkflowTaskRepository;
+import tech.kayys.numou.feedback.application.port.ModerationWorkflowCallbackAccessPolicy;
+import tech.kayys.numou.feedback.application.port.ModerationWorkflowOutcomeDecisionPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationHistoryAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationPolicyAccessPolicy;
 import tech.kayys.numou.feedback.application.port.ModerationPolicyHistoryAccessPolicy;
@@ -170,6 +176,56 @@ public class FeedbackPublicInvitationWiring {
     RecordModerationWorkflowApprovalHandler recordModerationWorkflowApprovalHandler(
             ModerationWorkflowApprovalAccessPolicy access, ModerationWorkflowApprovalRepository approvals) {
         return new RecordModerationWorkflowApprovalHandler(access, approvals);
+    }
+
+    @Produces
+    @ApplicationScoped
+    @DefaultBean
+    WorkflowCallbackRequestContext unverifiedWorkflowCallbackContext() {
+        return new WorkflowCallbackRequestContext() {
+            @Override public tech.kayys.numou.foundation.domain.tenant.TenantId tenantId() { return null; }
+            @Override public String workflowPrincipal() { return null; }
+            @Override public boolean callbackVerified() { return false; }
+        };
+    }
+
+    @Produces
+    @ApplicationScoped
+    @DefaultBean
+    ModerationWorkflowCallbackAccessPolicy denyWorkflowCallbacksByDefault() {
+        return (tenant, principal) -> {
+            throw new SecurityException("Host must explicitly authorize the Workflow callback principal");
+        };
+    }
+
+    @Produces
+    @ApplicationScoped
+    @DefaultBean
+    ModerationWorkflowOutcomeDecisionPolicy noAutomaticWorkflowDecisionByDefault() {
+        return callback -> java.util.Optional.empty();
+    }
+
+    @Produces
+    @ApplicationScoped
+    PostgresModerationWorkflowTaskRepository moderationWorkflowTaskRepository(DataSource dataSource) {
+        return new PostgresModerationWorkflowTaskRepository(dataSource);
+    }
+
+    @Produces
+    @ApplicationScoped
+    SynchronizeModerationWorkflowTaskHandler synchronizeModerationWorkflowTaskHandler(
+            ModerationWorkflowCallbackAccessPolicy access, ModerationWorkflowTaskRepository tasks) {
+        return new SynchronizeModerationWorkflowTaskHandler(access, tasks);
+    }
+
+    @Produces
+    @ApplicationScoped
+    ApplyModerationWorkflowOutcomeHandler applyModerationWorkflowOutcomeHandler(
+            SynchronizeModerationWorkflowTaskHandler lifecycle,
+            ModerationWorkflowOutcomeDecisionPolicy outcomePolicy,
+            ModerationWorkflowApprovalRepository approvals,
+            RecordModerationDecisionHandler decisions) {
+        return new ApplyModerationWorkflowOutcomeHandler(lifecycle, outcomePolicy, approvals, decisions);
     }
 
     @Produces
